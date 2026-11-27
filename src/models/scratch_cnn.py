@@ -1,47 +1,64 @@
-"""Scratch CNN encoder for CUB-200 classification."""
+"""Scratch CNN encoder with residual connections for CUB-200 classification."""
 
 import torch
 import torch.nn as nn
 from .encoder import BaseEncoder
 
 
-class ScratchCNN(BaseEncoder):
-    """Deeper CNN trained from scratch for 200-class classification."""
+class ResidualBlock(nn.Module):
+    """Basic residual block with two 3x3 convs and a skip connection."""
 
-    def __init__(self, feature_dim: int = 512, in_channels: int = 3, dropout: float = 0.3):
+    def __init__(self, in_channels: int, out_channels: int, stride: int = 1):
+        super().__init__()
+        self.conv1 = nn.Conv2d(
+            in_channels, out_channels, 3, stride=stride, padding=1, bias=False
+        )
+        self.bn1 = nn.BatchNorm2d(out_channels)
+        self.relu = nn.ReLU(inplace=True)
+        self.conv2 = nn.Conv2d(
+            out_channels, out_channels, 3, padding=1, bias=False
+        )
+        self.bn2 = nn.BatchNorm2d(out_channels)
+
+        self.downsample = None
+        if stride != 1 or in_channels != out_channels:
+            self.downsample = nn.Sequential(
+                nn.Conv2d(
+                    in_channels, out_channels, 1, stride=stride, bias=False
+                ),
+                nn.BatchNorm2d(out_channels),
+            )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        identity = x
+        out = self.relu(self.bn1(self.conv1(x)))
+        out = self.bn2(self.conv2(out))
+        if self.downsample is not None:
+            identity = self.downsample(x)
+        out += identity
+        return self.relu(out)
+
+
+class ScratchCNN(BaseEncoder):
+    """ResNet-style CNN trained from scratch for 200-class classification."""
+
+    def __init__(
+        self, feature_dim: int = 512, in_channels: int = 3, dropout: float = 0.3
+    ):
         super().__init__(feature_dim=feature_dim)
         self.feature_dim = feature_dim
 
-        self.conv1 = nn.Sequential(
-            nn.Conv2d(in_channels, 32, kernel_size=3, padding=1),
-            nn.BatchNorm2d(32),
-            nn.ReLU(inplace=True),
-            nn.MaxPool2d(2),
-        )
-        self.conv2 = nn.Sequential(
-            nn.Conv2d(32, 64, kernel_size=3, padding=1),
+        self.stem = nn.Sequential(
+            nn.Conv2d(in_channels, 64, 7, stride=2, padding=3, bias=False),
             nn.BatchNorm2d(64),
             nn.ReLU(inplace=True),
-            nn.MaxPool2d(2),
+            nn.MaxPool2d(3, stride=2, padding=1),
         )
-        self.conv3 = nn.Sequential(
-            nn.Conv2d(64, 128, kernel_size=3, padding=1),
-            nn.BatchNorm2d(128),
-            nn.ReLU(inplace=True),
-            nn.MaxPool2d(2),
-        )
-        self.conv4 = nn.Sequential(
-            nn.Conv2d(128, 256, kernel_size=3, padding=1),
-            nn.BatchNorm2d(256),
-            nn.ReLU(inplace=True),
-            nn.MaxPool2d(2),
-        )
-        self.conv5 = nn.Sequential(
-            nn.Conv2d(256, 512, kernel_size=3, padding=1),
-            nn.BatchNorm2d(512),
-            nn.ReLU(inplace=True),
-            nn.MaxPool2d(2),
-        )
+
+        self.layer1 = ResidualBlock(64, 64)
+        self.layer2 = ResidualBlock(64, 128, stride=2)
+        self.layer3 = ResidualBlock(128, 256, stride=2)
+        self.layer4 = ResidualBlock(256, 512, stride=2)
 
         self.dropout = nn.Dropout(dropout)
         self.head = nn.Sequential(
@@ -53,11 +70,11 @@ class ScratchCNN(BaseEncoder):
         )
 
     def forward_features(self, x: torch.Tensor) -> torch.Tensor:
-        x = self.conv1(x)
-        x = self.conv2(x)
-        x = self.conv3(x)
-        x = self.conv4(x)
-        x = self.conv5(x)
+        x = self.stem(x)
+        x = self.layer1(x)
+        x = self.layer2(x)
+        x = self.layer3(x)
+        x = self.layer4(x)
         return x
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -66,4 +83,4 @@ class ScratchCNN(BaseEncoder):
         return self.head(x)
 
     def cam_target_layer(self) -> nn.Module:
-        return self.conv4[0]
+        return self.layer4
