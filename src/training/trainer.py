@@ -108,7 +108,6 @@ class Trainer:
         self.backbone_lr_mult = float(self.cfg.get("backbone_lr_mult", 0.1))
 
         self.warmup_epochs = int(self.cfg.get("warmup_epochs", 0))
-
         self.optimizer = self._build_optimizer()
         self.scheduler = self._build_scheduler()
         self._warmup_scheduler = None
@@ -319,6 +318,17 @@ class Trainer:
             "f1": float(macro_f1),
         }
 
+    @staticmethod
+    def _read_best_val_acc(path: Path) -> Optional[float]:
+        """Read val_acc from an existing best.pt, or None if it doesn't exist."""
+        if not path.exists():
+            return None
+        try:
+            checkpoint = torch.load(path, map_location="cpu")
+            return float(checkpoint.get("val_acc", float("-inf")))
+        except Exception:
+            return None
+
     def _save_checkpoint(self, epoch: int, val_acc: float, is_best: bool = False):
         self.output_dir.mkdir(parents=True, exist_ok=True)
         payload = {
@@ -337,11 +347,35 @@ class Trainer:
         }
 
         torch.save(payload, self.output_dir / "last.pt")
-        if is_best:
-            torch.save(payload, self.output_dir / "best.pt")
-            print(f"  saved best checkpoint -> {self.output_dir / 'best.pt'}")
+
+        best_path = self.output_dir / "best.pt"
+        existing_best_acc = self._read_best_val_acc(best_path)
+
+        # Only overwrite best.pt if the new model is strictly better than what
+        # is already on disk. This guarantees a worse model can never replace
+        # the best checkpoint, even if the in-memory logic is bypassed.
+        if is_best and (existing_best_acc is None or val_acc > existing_best_acc):
+            torch.save(payload, best_path)
+            print(f"  saved best checkpoint (val_acc={val_acc:.4f}) -> {best_path}")
             if self.tracker is not None:
-                self.tracker.log_artifact(str(self.output_dir / "best.pt"))
+                self.tracker.log_artifact(str(best_path))
+        elif is_best and existing_best_acc is not None and val_acc <= existing_best_acc:
+            print(
+                f"  skipped saving best.pt: current val_acc={val_acc:.4f} "
+                f"is not better than existing best={existing_best_acc:.4f}"
+            )
+
+    @staticmethod
+    def load_best_checkpoint(
+        model: nn.Module, checkpoint_path: Path, device: Optional[torch.device] = None
+    ) -> Dict[str, Any]:
+        """Load a model from a best.pt checkpoint and return the checkpoint payload."""
+        device = device or torch.device("cpu")
+        checkpoint = torch.load(checkpoint_path, map_location=device)
+        model.load_state_dict(checkpoint["model_state_dict"])
+        model.to(device)
+        model.eval()
+        return checkpoint
 
     def fit(self) -> Dict[str, List[float]]:
         history: Dict[str, List[float]] = {

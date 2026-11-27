@@ -4,16 +4,16 @@ seed: 42
 
 data:
   root: data/cub
-  image_size: 224
+  image_size: 256
   batch_size: 32
-  num_workers: 0
+  num_workers: 4
   val_split: 0.1
   subset: null
   augmentation:
-    crop_min_scale: 0.4
+    crop_min_scale: 0.5
     flip_prob: 0.5
-    rotation_deg: 30
-    color_jitter: 0.3
+    rotation_deg: 45
+    color_jitter: 0.4
 
 model:
   encoder: scratch_cnn
@@ -25,15 +25,17 @@ model:
 train:
   run_name: scratch_cnn
   output_dir: outputs/checkpoints/scratch_cnn
-  epochs: 60
-  optimizer: adamw
-  lr: 0.0003
-  weight_decay: 0.001
+  epochs: 100
+  optimizer: sgd
+  lr: 0.01
+  weight_decay: 0.0001
+  momentum: 0.9
+  nesterov: true
   scheduler: cosine
   amp: true
   early_stopping:
     monitor: val_acc
-    patience: 10
+    patience: 15
 
 tracking:
   backend: mlflow
