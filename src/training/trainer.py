@@ -13,19 +13,60 @@ from tqdm.auto import tqdm
 
 
 class _LinearWarmupScheduler:
-    """Linearly warm up each param group's lr from 0 to base_lr over N epochs."""
+    """Linearly warm up each param group's lr from 0 to base_lr over N epochs.
+
+    `step(epoch)` must be called *before* the epoch it applies to, so epoch 1
+    runs at `base_lr / warmup_epochs` instead of the full base lr. Calling it
+    after the epoch (the previous behaviour) meant the very first epoch trained
+    at full LR, then dipped and jumped back up — the opposite of a warmup.
+    """
 
     def __init__(self, optimizer: torch.optim.Optimizer, base_lrs: List[float], warmup_epochs: int):
         self.optimizer = optimizer
         self.base_lrs = list(base_lrs)
         self.warmup_epochs = max(1, int(warmup_epochs))
-        self.epoch = 0
 
-    def step(self) -> None:
-        self.epoch += 1
-        factor = min(1.0, self.epoch / self.warmup_epochs)
+    def step(self, epoch: int) -> None:
+        factor = min(1.0, max(1, int(epoch)) / self.warmup_epochs)
         for group, base_lr in zip(self.optimizer.param_groups, self.base_lrs):
             group["lr"] = base_lr * factor
+
+
+# Normalization layers whose running statistics are updated while `.train()` is on.
+_NORM_TYPES = (
+    nn.BatchNorm1d,
+    nn.BatchNorm2d,
+    nn.BatchNorm3d,
+    nn.SyncBatchNorm,
+    nn.GroupNorm,
+    nn.InstanceNorm1d,
+    nn.InstanceNorm2d,
+    nn.InstanceNorm3d,
+)
+
+
+def _set_frozen_norms_eval(model: nn.Module, freeze_bn: bool = False) -> None:
+    """Put normalization layers in eval mode when their weights don't train.
+
+    BatchNorm updates its running mean/variance in train mode even when every
+    parameter has `requires_grad=False`. With a small batch (4) that overwrites
+    the pretrained statistics of a frozen backbone within a few steps, which is
+    exactly what phase 1 of a staged fine-tune must not do. Norms with no
+    trainable parameters therefore stay in eval mode; `freeze_bn=True` additionally
+    freezes the statistics of *every* norm layer, including ones whose weights are
+    still training. That combination is dangerous: with nothing renormalizing the
+    activations, drift compounds through the network, gradients collapse, and
+    Adam's scale-invariant steps keep updating the weights at full magnitude —
+    driving the model into a permanent dead state where features are exactly 0
+    and the loss pins at ln(num_classes). Only use `freeze_bn` when the backbone
+    itself is frozen (the Trainer prints a warning for the risky case).
+    """
+    for module in model.modules():
+        if not isinstance(module, _NORM_TYPES):
+            continue
+        has_trainable_params = any(p.requires_grad for p in module.parameters())
+        if freeze_bn or not has_trainable_params:
+            module.eval()
 
 
 def _mixup_data(x: torch.Tensor, y: torch.Tensor, alpha: float):
@@ -108,14 +149,30 @@ class Trainer:
         self.backbone_lr_mult = float(self.cfg.get("backbone_lr_mult", 0.1))
 
         self.warmup_epochs = int(self.cfg.get("warmup_epochs", 0))
+        self.freeze_bn = bool(self.cfg.get("freeze_bn", False))
+        if self.freeze_bn and any(
+            isinstance(m, _NORM_TYPES) and any(p.requires_grad for p in m.parameters())
+            for m in self.model.modules()
+        ):
+            print(
+                "WARNING: freeze_bn=true while normalization weights are still "
+                "trainable. This collapses the backbone within a few hundred steps "
+                "(features decay to 0, loss pinned at ln(num_classes), accuracy "
+                "stays at chance). Set freeze_bn=false unless the backbone is "
+                "frozen and only the head is training."
+            )
         self.optimizer = self._build_optimizer()
         self.scheduler = self._build_scheduler()
         self._warmup_scheduler = None
-        if self.warmup_epochs > 0 and self.scheduler is not None:
+        if self.warmup_epochs > 0:
             base_lrs = [g["lr"] for g in self.optimizer.param_groups]
             self._warmup_scheduler = _LinearWarmupScheduler(
                 self.optimizer, base_lrs, self.warmup_epochs
             )
+            # Start from zero so no epoch trains at the full base lr before
+            # the warmup has had a chance to ramp up.
+            for group in self.optimizer.param_groups:
+                group["lr"] = 0.0
 
         self.use_amp = bool(self.cfg.get("amp", False)) and self.device.type == "cuda"
         self.show_progress = bool(self.cfg.get("progress", True))
@@ -124,6 +181,7 @@ class Trainer:
         )
 
         self.grad_clip = float(self.cfg.get("grad_clip", 0.0))
+        self.grad_accum_steps = int(self.cfg.get("gradient_accumulation_steps", 1))
 
         self.best_metric = -math.inf if self.monitor_mode == "max" else math.inf
         self.best_epoch = 0
@@ -177,7 +235,11 @@ class Trainer:
         if name in {"", "none", "null"}:
             return None
         if name == "cosine":
-            t_max = max(1, int(self.cfg.get("t_max", self.epochs)))
+            # After a warmup the main scheduler only gets to step once per
+            # post-warmup epoch, so shrink T_max accordingly — otherwise the
+            # decay would never reach min_lr before training ends.
+            default_t_max = max(1, self.epochs - self.warmup_epochs)
+            t_max = max(1, int(self.cfg.get("t_max", default_t_max)))
             return CosineAnnealingLR(
                 self.optimizer, T_max=t_max, eta_min=float(self.cfg.get("min_lr", 0.0))
             )
@@ -204,6 +266,10 @@ class Trainer:
 
     def _train_epoch(self, epoch: int) -> Dict[str, float]:
         self.model.train()
+        # `train()` on the whole module re-enables BatchNorm statistics updates;
+        # undo that for any norm layer whose weights are frozen (or all of them
+        # when `freeze_bn` is set).
+        _set_frozen_norms_eval(self.model, freeze_bn=self.freeze_bn)
         total_loss = 0.0
         total_correct = 0
         total_samples = 0
@@ -217,7 +283,10 @@ class Trainer:
             leave=False,
             disable=not self.show_progress,
         )
-        for images, labels in progress:
+
+        self.optimizer.zero_grad(set_to_none=True)
+
+        for batch_idx, (images, labels) in enumerate(progress):
             images = images.to(self.device, non_blocking=True)
             labels = labels.to(self.device, non_blocking=True).long().reshape(-1)
 
@@ -232,29 +301,36 @@ class Trainer:
                 y_a = y_b = labels
                 lam = 1.0
 
-            self.optimizer.zero_grad(set_to_none=True)
             with torch.autocast(device_type=self.device.type, enabled=self.use_amp):
                 logits = self.model(images)
                 if lam == 1.0:
                     loss = self.criterion(logits, labels)
                 else:
                     loss = _mixup_criterion(self.criterion, logits, y_a, y_b, lam)
+                # Scale loss for gradient accumulation
+                loss = loss / self.grad_accum_steps
 
             if self.scaler is not None:
                 self.scaler.scale(loss).backward()
-                if self.grad_clip > 0:
-                    self.scaler.unscale_(self.optimizer)
-                    torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.grad_clip)
-                self.scaler.step(self.optimizer)
-                self.scaler.update()
             else:
                 loss.backward()
-                if self.grad_clip > 0:
-                    torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.grad_clip)
-                self.optimizer.step()
+
+            # Step optimizer only after accumulating enough gradients
+            if (batch_idx + 1) % self.grad_accum_steps == 0:
+                if self.scaler is not None:
+                    if self.grad_clip > 0:
+                        self.scaler.unscale_(self.optimizer)
+                        torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.grad_clip)
+                    self.scaler.step(self.optimizer)
+                    self.scaler.update()
+                else:
+                    if self.grad_clip > 0:
+                        torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.grad_clip)
+                    self.optimizer.step()
+                self.optimizer.zero_grad(set_to_none=True)
 
             batch_size = labels.size(0)
-            total_loss += loss.item() * batch_size
+            total_loss += loss.item() * self.grad_accum_steps * batch_size
             if lam == 1.0:
                 total_correct += (logits.argmax(dim=1) == labels).sum().item()
             else:
@@ -268,6 +344,22 @@ class Trainer:
             )
 
         total_samples = max(total_samples, 1)
+
+        # Flush any remaining accumulated gradients if batch count isn't
+        # divisible by grad_accum_steps (so no updates are silently dropped).
+        if (len(self.train_loader)) % self.grad_accum_steps != 0:
+            if self.scaler is not None:
+                if self.grad_clip > 0:
+                    self.scaler.unscale_(self.optimizer)
+                    torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.grad_clip)
+                self.scaler.step(self.optimizer)
+                self.scaler.update()
+            else:
+                if self.grad_clip > 0:
+                    torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.grad_clip)
+                self.optimizer.step()
+            self.optimizer.zero_grad(set_to_none=True)
+
         return {
             "loss": total_loss / total_samples,
             "acc": total_correct / total_samples,
@@ -395,6 +487,12 @@ class Trainer:
         )
 
         for epoch in range(1, self.epochs + 1):
+            # Warmup runs *before* the epoch so epoch 1 never trains at full LR.
+            in_warmup = self._warmup_scheduler is not None and epoch <= self.warmup_epochs
+            if in_warmup:
+                self._warmup_scheduler.step(epoch)
+            learning_rate = float(self.optimizer.param_groups[0]["lr"])
+
             train_metrics = self._train_epoch(epoch)
             val_metrics = self._validate_epoch()
 
@@ -404,14 +502,11 @@ class Trainer:
                 else val_metrics["acc"]
             )
 
-            if self._warmup_scheduler is not None and epoch <= self.warmup_epochs:
-                self._warmup_scheduler.step()
-            elif isinstance(self.scheduler, ReduceLROnPlateau):
-                self.scheduler.step(monitor_value)
-            elif self.scheduler is not None:
-                self.scheduler.step()
-
-            learning_rate = float(self.optimizer.param_groups[0]["lr"])
+            if not in_warmup:
+                if isinstance(self.scheduler, ReduceLROnPlateau):
+                    self.scheduler.step(monitor_value)
+                elif self.scheduler is not None:
+                    self.scheduler.step()
 
             history["train_loss"].append(train_metrics["loss"])
             history["train_acc"].append(train_metrics["acc"])

@@ -1,0 +1,135 @@
+# Multi-phase fine-tuning for ResNet50 on CUB-200-2011 (6 GB GPU).
+# Strategy: train head only → unfreeze layer4 → full fine-tune with low LR.
+# Run: python -m src.cli train --config configs/cls_resnet50_finetune.yaml
+run_name: resnet50_finetune
+seed: 42
+tta: true
+
+# Top-level train section (fallback for CLI post-phase evaluation).
+train:
+  run_name: resnet50_finetune
+  output_dir: outputs/checkpoints/resnet50_finetune
+
+data:
+  root: data/cub
+  image_size: 224
+  batch_size: 4
+  num_workers: 0
+  val_split: 0.1
+  subset: null
+  augmentation:
+    crop_min_scale: 0.6
+    flip_prob: 0.5
+    rotation_deg: 10
+    color_jitter: 0.2
+
+model:
+  encoder: resnet50
+  num_classes: 200
+  dropout: 0.3
+  encoder_kwargs:
+    pretrained: true
+
+phases:
+  # Phase 1: Train only the classification head. Backbone frozen.
+  # Stabilizes the new head before touching pretrained features.
+  - name: head_only
+    model:
+      encoder_kwargs:
+        freeze: backbone
+    train:
+      run_name: resnet50_phase1_head
+      output_dir: outputs/checkpoints/resnet50_phase1_head
+      epochs: 10
+      optimizer: sgd
+      lr: 0.01
+      momentum: 0.9
+      nesterov: true
+      weight_decay: 0.0005
+      scheduler: cosine
+      amp: true
+      label_smoothing: 0.1
+      mixup_alpha: 0.2
+      grad_clip: 1.0
+      gradient_accumulation_steps: 4
+      early_stopping:
+        monitor: val_acc
+        mode: max
+        patience: 5
+        min_delta: 0.001
+        min_epochs: 3
+
+  # Phase 2: Unfreeze layer4 only, fine-tune with discriminative LR.
+  # backbone_lr_mult=0.1 means layer4 gets 10x smaller LR than head.
+  - name: layer4_unfreeze
+    model:
+      encoder_kwargs:
+        freeze: partial
+        unfreeze_last_n: 1
+        unfreeze_blocks: 0
+    train:
+      run_name: resnet50_phase2_layer4
+      output_dir: outputs/checkpoints/resnet50_phase2_layer4
+      epochs: 15
+      optimizer: sgd
+      lr: 0.005
+      momentum: 0.9
+      nesterov: true
+      weight_decay: 0.0005
+      scheduler: cosine
+      min_lr: 0.0001
+      amp: true
+      # layer4 is trainable: leave BN in train mode (freezing its statistics
+      # while it trains collapses the activations).
+      label_smoothing: 0.1
+      discriminative_lr: true
+      backbone_lr_mult: 0.1
+      warmup_epochs: 3
+      mixup_alpha: 0.2
+      grad_clip: 1.0
+      gradient_accumulation_steps: 4
+      early_stopping:
+        monitor: val_loss
+        mode: min
+        patience: 7
+        min_delta: 0.001
+        min_epochs: 5
+
+  # Phase 3: Full fine-tune with low LR. Unfreeze everything.
+  # Longest phase — squeezes out the last few points of accuracy.
+  - name: full_finetune
+    model:
+      encoder_kwargs:
+        freeze: none
+    train:
+      run_name: resnet50_phase3_full
+      output_dir: outputs/checkpoints/resnet50_phase3_full
+      epochs: 40
+      optimizer: sgd
+      lr: 0.0002
+      momentum: 0.9
+      nesterov: true
+      weight_decay: 0.0005
+      scheduler: cosine
+      min_lr: 0.00002
+      amp: true
+      # Full backbone: BN must stay in train mode (see cls_resnet50_reg.yaml).
+      label_smoothing: 0.1
+      discriminative_lr: true
+      backbone_lr_mult: 0.3
+      warmup_epochs: 3
+      mixup_alpha: 0.2
+      cutmix_alpha: 0.1
+      grad_clip: 1.0
+      gradient_accumulation_steps: 4
+      early_stopping:
+        monitor: val_loss
+        mode: min
+        patience: 15
+        min_delta: 0.0005
+        min_epochs: 10
+
+tracking:
+  backend: mlflow
+  experiment: cub200-classification
+  run_name: resnet50_finetune
