@@ -60,8 +60,12 @@ Open `http://127.0.0.1:5000`, then use **Experiments** -> `cub200-classification
 
 | Model | Best epoch | Val acc | Test acc | Test top-5 |
 |---|---:|---:|---:|---:|
-| Scratch CNN | 19 | 7.67% | 7.06% | 24.20% |
+| Scratch CNN (handoff, 20 ep) | 19 | 7.67% | 7.06% | 24.20% |
+| Scratch CNN (SGD recipe, Nov 17) | 94 | 44.83% | 49.65% | 78.24% |
+| Scratch CNN (regularized, current) | 90 | 50.83% | 51.24% | 80.29% |
 | ResNet18 | 13 | 72.00% | 71.49% | 91.32% |
+
+The current scratch recipe adds random erasing (0.25), label smoothing (0.1), mixup (0.2), weight decay 1e-3, dropout 0.4, 5-epoch warmup, and milder augmentation (rotation 15°, crop scale 0.6). It cut the train/val gap from 26.8 to 6.9 points (57.7% train vs 50.8% val at the best epoch).
 
 See [`handoff/README.md`](handoff/README.md) for run IDs, test metrics, configs, logs, figures, and inference-only weights.
 

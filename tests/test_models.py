@@ -35,4 +35,4 @@ def test_classifier_backward():
     loss = nn.CrossEntropyLoss()(model(x), y)
     loss.backward()
 
-    assert model.encoder.conv1[0].weight.grad is not None
+    assert model.encoder.stem[0].weight.grad is not None

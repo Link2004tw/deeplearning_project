@@ -10,28 +10,35 @@ data:
   val_split: 0.1
   subset: null
   augmentation:
-    crop_min_scale: 0.5
+    crop_min_scale: 0.6
     flip_prob: 0.5
-    rotation_deg: 45
+    rotation_deg: 15
     color_jitter: 0.4
+    # Occlude a random patch after normalization; off by default in
+    # transform.py so old runs reproduce exactly. Opted in here to stop the
+    # model leaning on one patch (sibling-species confusion in CUB).
+    random_erasing: 0.25
 
 model:
   encoder: scratch_cnn
   num_classes: 200
   encoder_kwargs:
     feature_dim: 512
-    dropout: 0.3
+    dropout: 0.4
 
 train:
   run_name: scratch_cnn
   output_dir: outputs/checkpoints/scratch_cnn
-  epochs: 100
+  epochs: 150
   optimizer: sgd
   lr: 0.01
-  weight_decay: 0.0001
+  weight_decay: 0.001
   momentum: 0.9
   nesterov: true
   scheduler: cosine
+  warmup_epochs: 5
+  label_smoothing: 0.1
+  mixup_alpha: 0.2
   amp: true
   early_stopping:
     monitor: val_acc

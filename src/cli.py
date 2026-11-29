@@ -146,7 +146,8 @@ def cmd_train(args):
     print(f"Validation Accuracy: {results['metrics']['accuracy']:.4f}")
     print(f"Validation Macro F1: {results['metrics']['macro_f1']:.4f}")
 
-    run_name = cfg.get("run_name", cfg["train"].get("run_name", "train"))
+    train_cfg = cfg.get("train", {})
+    run_name = cfg.get("run_name", train_cfg.get("run_name", "train"))
     out_dir = Path("outputs/figures")
     out_dir.mkdir(parents=True, exist_ok=True)
     plot_confusion_matrix(
@@ -223,15 +224,14 @@ def cmd_predict(args):
     model = build_model(cfg, num_classes, device)
     checkpoint = torch.load(args.checkpoint, map_location=device)
     model.load_state_dict(checkpoint["model_state_dict"])
-      # Load and preprocess image
-    from torchvision import transforms
+
+    # Load and preprocess image — same pipeline the model was evaluated with.
     from PIL import Image
 
-    transform = transforms.Compose([
-        transforms.Resize((224, 224)),
-        transforms.ToTensor(),
-        transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
-    ])
+    from src.data.transform import get_test_transform, denormalize
+
+    image_size = int(cfg.get("data", {}).get("image_size", 224))
+    transform = get_test_transform(image_size)
 
     image = Image.open(args.image).convert("RGB")
     img_tensor = transform(image).unsqueeze(0).to(device)
@@ -251,8 +251,11 @@ def cmd_predict(args):
         gradcam = GradCAM(model, target_layer)
         heatmap = gradcam(img_tensor, class_idx=top5.indices[0].item())
 
-        from src.visualization.gradcam import overlay_heatmap, denormalize_image
-        img_np = denormalize_image(np.array(image.resize((224, 224))))
+        from src.visualization.gradcam import overlay_heatmap
+
+        # Denormalize the tensor the model actually saw, then go CHW -> HWC
+        # so OpenCV gets an image of the same size as the heatmap.
+        img_np = denormalize(img_tensor[0].cpu()).permute(1, 2, 0).numpy()
         overlay = overlay_heatmap(img_np, heatmap)
 
         out_path = Path(args.image).with_suffix(".gradcam.png")
