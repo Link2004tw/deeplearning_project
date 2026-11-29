@@ -40,7 +40,13 @@ class ResidualBlock(nn.Module):
 
 
 class ScratchCNN(BaseEncoder):
-    """ResNet-style CNN trained from scratch for 200-class classification."""
+    """ResNet-style CNN trained from scratch for 200-class classification.
+
+    Two residual blocks per stage (a "ResNet-8"-style depth). One block per
+    stage hit a training-accuracy ceiling (~60%) once regularization fixed
+    overfitting, so the extra block per stage adds capacity where it matters
+    (the deeper, lower-resolution stages).
+    """
 
     def __init__(
         self, feature_dim: int = 512, in_channels: int = 3, dropout: float = 0.3
@@ -55,10 +61,22 @@ class ScratchCNN(BaseEncoder):
             nn.MaxPool2d(3, stride=2, padding=1),
         )
 
-        self.layer1 = ResidualBlock(64, 64)
-        self.layer2 = ResidualBlock(64, 128, stride=2)
-        self.layer3 = ResidualBlock(128, 256, stride=2)
-        self.layer4 = ResidualBlock(256, 512, stride=2)
+        self.layer1 = nn.Sequential(
+            ResidualBlock(64, 64),
+            ResidualBlock(64, 64),
+        )
+        self.layer2 = nn.Sequential(
+            ResidualBlock(64, 128, stride=2),
+            ResidualBlock(128, 128),
+        )
+        self.layer3 = nn.Sequential(
+            ResidualBlock(128, 256, stride=2),
+            ResidualBlock(256, 256),
+        )
+        self.layer4 = nn.Sequential(
+            ResidualBlock(256, 512, stride=2),
+            ResidualBlock(512, 512),
+        )
 
         self.dropout = nn.Dropout(dropout)
         self.head = nn.Sequential(
@@ -83,4 +101,9 @@ class ScratchCNN(BaseEncoder):
         return self.head(x)
 
     def cam_target_layer(self) -> nn.Module:
-        return self.layer4
+        """Last convolutional layer for Grad-CAM.
+
+        The final residual block is not itself a conv layer, so hook the
+        block's conv2 — same convention as ResNetEncoder.cam_target_layer.
+        """
+        return self.layer4[-1].conv2
