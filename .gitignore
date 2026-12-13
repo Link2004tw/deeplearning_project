@@ -15,6 +15,8 @@ outputs/figures/*
 !outputs/figures/.gitkeep
 outputs/tuning/*
 !outputs/tuning/.gitkeep
+outputs/cache/
+outputs/metrics/
 mlruns/
 mlflow.db
 mlflow.db-*
@@ -22,3 +24,4 @@ wandb/
 
 .DS_Store
 cuda-keyring_1.1-1_all.deb
+

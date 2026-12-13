@@ -27,9 +27,15 @@ Expected: `5994 5794`.
 ```powershell
 python -m src.cli train --config configs/cls_scratch.yaml
 python -m src.cli train --config configs/cls_resnet.yaml
+python -m src.cli train --config configs/cls_resnet50.yaml
+python -m src.cli train --config configs/cls_resnet50_simple.yaml
+python -m src.cli train --config configs/cls_resnet50_reg.yaml
+python -m src.cli train --config configs/cls_resnet50_finetune.yaml
 ```
 
-Windows note: both configs use `num_workers: 0` to avoid worker-spawn memory errors. Checkpoints are written to `outputs/checkpoints/<run_name>/best.pt` and `last.pt`.
+Windows note: all configs use `num_workers: 0` to avoid worker-spawn memory errors. ResNet50 configs use `batch_size: 4` + `gradient_accumulation_steps: 4` (effective batch 16), `image_size: 224`, and `amp: true` — tuned for a 6 GB GPU. Checkpoints are written to `outputs/checkpoints/<run_name>/best.pt` and `last.pt`.
+
+**Important:** Do not set `freeze_bn: true` for ResNet50 — keeping BatchNorm statistics frozen while the backbone trains collapses activations to 0 (loss pins at `ln(200)`). BN must stay in train mode. This is already handled correctly in all `cls_resnet50*.yaml` configs.
 
 ## Evaluation
 
@@ -54,34 +60,157 @@ Add `--gradcam` to generate a Grad-CAM overlay.
 mlflow ui --backend-store-uri sqlite:///mlflow.db
 ```
 
-Open `http://127.0.0.1:5000`, then use **Experiments** -> `cub200-classification`. The **Traces** tab is for LLM tracing and will be empty for training runs. `mlflow.db` and `mlruns/` are local and not committed.
+Open `http://127.0.0.1:5000`, then use **Experiments** -> `cub200-classification` (Milestone 1), `cub200-colorization` or `cub200-captioning` (Milestone 2). Every run is tagged with its task (`task=classification|colorization|captioning`). The **Traces** tab is for LLM tracing and will be empty for training runs. `mlflow.db` and `mlruns/` are local and not committed.
+
+---
+
+# Milestone 2: Colorization and Captioning
+
+Both tasks reuse the Milestone 1 data split, the trained encoders and the
+tracking setup. Every command takes `--task`; the default is `classification`,
+so all Milestone 1 commands above keep working unchanged.
+
+Shared terminology for this milestone is recorded in [`docs/glossary.md`](docs/glossary.md).
+
+## Task 2.1 - Colorization
+
+**How it works.** The image is converted to CIE Lab: the network receives the
+lightness channel `L` and predicts the two opponent channels `ab`. The
+encoder is the Milestone 1 backbone (1-channel stem, created by averaging the
+pretrained 3-channel weights), its stage feature maps feed a U-Net decoder
+with skip connections, and the output is the reconstructed RGB image.
+
+| Piece | Choice |
+|---|---|
+| Color space | Lab, `L/100` in `[0,1]`, `ab/110` in `[-1,1]` (skimage-compatible) |
+| Loss | class-rebalanced L1 on `ab` (inverse-frequency weights per colour bin) |
+| Backbones | `scratch_cnn` (from scratch) vs `resnet50` (our Milestone 1 checkpoint, layer4 + decoder trainable) |
+| Metrics | PSNR, SSIM, L1 on `ab` - plus the grayscale-input baseline to beat |
+| Best checkpoint | highest validation PSNR |
+
+**Training**
+
+```powershell
+python -m src.cli train --task colorization --config configs/colorization_scratch.yaml
+python -m src.cli train --task colorization --config configs/colorization_resnet50.yaml
+```
+
+The ResNet50 config expects the Milestone 1 checkpoint
+`outputs/checkpoints/resnet50_reg/best.pt` (it is the backbone initializer);
+the scratch config trains its backbone from random init.
+
+**Evaluation** (writes `outputs/metrics/<run>_<split>.json` and a
+grayscale | prediction | ground-truth figure)
+
+```powershell
+python -m src.cli evaluate --task colorization --config configs/colorization_resnet50.yaml --checkpoint outputs/checkpoints/colorize_resnet50/best.pt --split test
+```
+
+**Prediction** (single image; writes `<name>_colorized.png` and `<name>_input.png`)
+
+```powershell
+python -m src.cli predict --task colorization --config configs/colorization_resnet50.yaml --checkpoint outputs/checkpoints/colorize_resnet50/best.pt --image path/to/bird.jpg
+```
+
+## Task 2.2 - Captioning
+
+**How it works.** The Milestone 1 encoder is **frozen**; its pooled image
+vector is precomputed once per split and cached, so only the LSTM decoder is
+trained. Training uses all 10 captions per image, inference is greedy
+decoding, and the model is selected by validation cross-entropy while BLEU
+and ROUGE-L are logged every epoch.
+
+| Piece | Choice |
+|---|---|
+| Visual features | frozen encoder pooled vector (512-d scratch / 2048-d ResNet50), cached |
+| Decoder | LSTM, image vector projected to the initial hidden state |
+| Captions | all 10 per image; vocabulary built from train captions only |
+| Decoding | greedy |
+| Metrics | BLEU-1..4 (nltk, multi-reference), ROUGE-L (own implementation) |
+| Best checkpoint | lowest validation cross-entropy |
+
+**Training** (the first run builds the embedding cache in `outputs/cache/captioning/`)
+
+```powershell
+python -m src.cli train --task captioning --config configs/captioning_scratch.yaml
+python -m src.cli train --task captioning --config configs/captioning_resnet50.yaml
+```
+
+**Evaluation**
+
+```powershell
+python -m src.cli evaluate --task captioning --config configs/captioning_resnet50.yaml --checkpoint outputs/checkpoints/caption_resnet50/best.pt --split test
+```
+
+**Prediction**
+
+```powershell
+python -m src.cli predict --task captioning --config configs/captioning_resnet50.yaml --checkpoint outputs/checkpoints/caption_resnet50/best.pt --image path/to/bird.jpg
+```
+
+## Hyperparameter tuning (both tasks)
+
+Grid and random search share the same budget so the comparison is fair.
+
+```powershell
+python -m src.cli tune --task colorization --config configs/tuning_colorization_grid.yaml
+python -m src.cli tune --task colorization --config configs/tuning_colorization_random.yaml
+python -m src.cli tune --task captioning --config configs/tuning_captioning_grid.yaml
+python -m src.cli tune --task captioning --config configs/tuning_captioning_random.yaml
+```
+
+Trial results land in `outputs/tuning/<task>/` (`*_trials.csv` with one row
+per trial, plus the grid-vs-random comparison table and plots).
+
+## Milestone 2 Results
+
+| Task | Model | Metric | Value | Baseline |
+|---|---|---|---:|---:|
+| Colorization | _fill after runs_ | PSNR | — | grayscale input: see `outputs/metrics/*_val.json` |
+| Captioning | _fill after runs_ | BLEU-4 / ROUGE-L | — | see `outputs/metrics/*_val.json` |
+
+*(Numbers are filled in from the tracked runs; every row above is reproduced
+by the commands in this file.)*
+
+---
 
 ## Milestone 1 Results
 
-| Model | Best epoch | Val acc | Test acc | Test top-5 |
-|---|---:|---:|---:|---:|
-| Scratch CNN (handoff, 20 ep) | 19 | 7.67% | 7.06% | 24.20% |
-| Scratch CNN (SGD recipe, Nov 17) | 94 | 44.83% | 49.65% | 78.24% |
-| Scratch CNN (regularized, current) | 90 | 50.83% | 51.24% | 80.29% |
-| ResNet18 | 13 | 72.00% | 71.49% | 91.32% |
+| Model | Best epoch | Val acc | Test acc | Test top-5 | Notes |
+|---|---:|---:|---:|---:|---|
+| Scratch CNN (handoff, 20 ep) | 19 | 7.67% | 7.06% | 24.20% | Handoff baseline |
+| Scratch CNN (SGD recipe, Nov 17) | 94 | 44.83% | 49.65% | 78.24% | |
+| Scratch CNN (regularized, current) | 90 | 50.83% | 51.24% | 80.29% | |
+| ResNet18 | 13 | 72.00% | 71.49% | 91.32% | |
+| ResNet50 (baseline, SGD) | — | 68.67% | — | — | `cls_resnet50.yaml`, best run `bb506374` |
+| ResNet50 (simple, AdamW) | — | 79.00% | — | — | `cls_resnet50_simple.yaml`, best run `5ebced6d` |
+| ResNet50 (regularized, AdamW) | — | **83.00%** | — | — | `cls_resnet50_reg.yaml`, best run `e4f81fbf`, epoch 33 |
 
 The current scratch recipe adds random erasing (0.25), label smoothing (0.1), mixup (0.2), weight decay 1e-3, dropout 0.4, 5-epoch warmup, and milder augmentation (rotation 15°, crop scale 0.6). It cut the train/val gap from 26.8 to 6.9 points (57.7% train vs 50.8% val at the best epoch).
 
-See [`handoff/README.md`](handoff/README.md) for run IDs, test metrics, configs, logs, figures, and inference-only weights.
+See [`handoff/README.md`](handoff/README.md) for run IDs, test metrics, configs, logs, figures, and inference-only weights (Scratch CNN and ResNet18 handoff bundle).
+
+**ResNet50 note:** Validation metrics above come from MLflow runs in `mlflow.db` and checkpoint metadata in `outputs/checkpoints/resnet50_*/best.pt`. No test-split evaluation has been run/logged for ResNet50 yet — there are no ResNet50 entries in `handoff/logs/` or `outputs/logs/`. To get test numbers, run:
+
+```powershell
+python -m src.cli evaluate --config configs/cls_resnet50_reg.yaml --checkpoint outputs/checkpoints/resnet50_reg/best.pt
+```
 
 ## Layout
 
 ```
-configs/            run configs (classification + tuning)
+configs/            run configs (classification + colorization + captioning + tuning)
+docs/               design ADRs and glossary for Milestone 2
 handoff/            Milestone 1 handoff bundle (metrics, weights, figures, logs)
 notebooks/          experiments only, no library code
-src/data/           dataset, transforms, EDA
-src/models/         BaseEncoder, ImageClassifier, encoder registry
-src/training/       Trainer and experiment tracking
-src/evaluation/     prediction and metrics
+src/data/           dataset, transforms, EDA, Lab pipeline, captioning pipeline
+src/models/         BaseEncoder, ImageClassifier, encoder registry, U-Net, caption decoder
+src/training/       Trainer, ColorizationTrainer, CaptionTrainer, experiment tracking
+src/evaluation/     prediction and metrics (classification, colorization, captioning)
+src/pipelines/      train/evaluate/predict orchestration per task
 src/tuning/         grid and random search
-src/visualization/  plots, Grad-CAM
-src/cli.py          CLI entry point
+src/visualization/  plots, Grad-CAM, colorization grid, caption samples
+src/cli.py          CLI entry point (--task registry)
 tests/              fakes and unit tests
 outputs/            figures, checkpoints, logs, tuning results (not committed)
 ```
