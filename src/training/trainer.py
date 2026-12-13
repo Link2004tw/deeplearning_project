@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional
 
 import torch
 import torch.nn as nn
-from sklearn.metrics import f1_score
+from sklearn.metrics import f1_score, precision_recall_fscore_support
 from torch.optim.lr_scheduler import CosineAnnealingLR, ReduceLROnPlateau, StepLR
 from torch.utils.data import DataLoader
 from tqdm.auto import tqdm
@@ -402,12 +402,22 @@ class Trainer:
         total_samples = max(total_samples, 1)
         y_true = torch.cat(all_targets).numpy()
         y_pred = torch.cat(all_preds).numpy()
-        macro_f1 = f1_score(y_true, y_pred, average="macro", zero_division=0)
+        macro_prec, macro_rec, macro_f1, _ = precision_recall_fscore_support(
+            y_true, y_pred, average="macro", zero_division=0
+        )
+        weighted_prec, weighted_rec, weighted_f1, _ = precision_recall_fscore_support(
+            y_true, y_pred, average="weighted", zero_division=0
+        )
 
         return {
             "loss": total_loss / total_samples,
             "acc": total_correct / total_samples,
             "f1": float(macro_f1),
+            "precision": float(macro_prec),
+            "recall": float(macro_rec),
+            "weighted_precision": float(weighted_prec),
+            "weighted_recall": float(weighted_rec),
+            "weighted_f1": float(weighted_f1),
         }
 
     @staticmethod
@@ -476,6 +486,11 @@ class Trainer:
             "val_loss": [],
             "val_acc": [],
             "val_f1": [],
+            "val_precision": [],
+            "val_recall": [],
+            "val_weighted_precision": [],
+            "val_weighted_recall": [],
+            "val_weighted_f1": [],
             "lr": [],
         }
 
@@ -513,6 +528,11 @@ class Trainer:
             history["val_loss"].append(val_metrics["loss"])
             history["val_acc"].append(val_metrics["acc"])
             history["val_f1"].append(val_metrics["f1"])
+            history["val_precision"].append(val_metrics["precision"])
+            history["val_recall"].append(val_metrics["recall"])
+            history["val_weighted_precision"].append(val_metrics["weighted_precision"])
+            history["val_weighted_recall"].append(val_metrics["weighted_recall"])
+            history["val_weighted_f1"].append(val_metrics["weighted_f1"])
             history["lr"].append(learning_rate)
 
             improved = self._is_improvement(monitor_value)
@@ -530,6 +550,11 @@ class Trainer:
                 "val_loss": val_metrics["loss"],
                 "val_acc": val_metrics["acc"],
                 "val_f1": val_metrics["f1"],
+                "val_precision": val_metrics["precision"],
+                "val_recall": val_metrics["recall"],
+                "val_weighted_precision": val_metrics["weighted_precision"],
+                "val_weighted_recall": val_metrics["weighted_recall"],
+                "val_weighted_f1": val_metrics["weighted_f1"],
                 "lr": learning_rate,
             }
 
