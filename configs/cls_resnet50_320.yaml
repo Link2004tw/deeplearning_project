@@ -1,0 +1,75 @@
+# ResNet50 @ 320px, warm-started from the 224px regularized run (83.81% test).
+#
+# Why: the 224px run was still improving when its cosine schedule ended
+# (best epoch 33/35, val loss still falling), and CUB is fine-grained where
+# input resolution is the strongest lever. Zero-shot evaluation at 320px loses
+# ~3 points (BN statistics + object scale shift), so this run fine-tunes at
+# 320px instead of just evaluating there.
+#
+# Run: python -m src.cli train --config configs/cls_resnet50_320.yaml
+run_name: resnet50_320
+seed: 42
+tta: true
+
+# Warm start. The CLI loads model_state_dict from this checkpoint before
+# training (fresh optimizer/scheduler, so the lower LR below is respected).
+init_checkpoint: outputs/checkpoints/resnet50_reg/best.pt
+
+data:
+  root: data/cub
+  image_size: 320
+  # Real batch 16 uses ~1.6 GiB of the 5.7 GiB GPU and gives much better BN
+  # statistics than batch 4 + gradient accumulation. Use num_workers 0 on
+  # Windows; 4 is safe on Linux.
+  batch_size: 16
+  num_workers: 4
+  val_split: 0.1
+  subset: null
+  augmentation:
+    # 0.5 at 320px would crop down to 160px, throwing away the detail this
+    # run is paying for.
+    crop_min_scale: 0.6
+    flip_prob: 0.5
+    rotation_deg: 10
+    color_jitter: 0.25
+    random_erasing: 0.15
+
+model:
+  encoder: resnet50
+  num_classes: 200
+  dropout: 0.3
+  encoder_kwargs:
+    pretrained: true      # overwritten by init_checkpoint
+    freeze: none
+
+train:
+  run_name: resnet50_320
+  output_dir: outputs/checkpoints/resnet50_320
+  epochs: 18
+  optimizer: adamw
+  lr: 0.00015               # head; backbone gets 0.3x via discriminative_lr
+  weight_decay: 0.0005
+  scheduler: cosine
+  min_lr: 0.000001
+  amp: true
+  label_smoothing: 0.1
+  # The 224px model is mildly underfitting (88.5% train vs 83.2% val), so
+  # reduce mixup rather than adding regularization.
+  mixup_alpha: 0.1
+  cutmix_alpha: 0.0
+  grad_clip: 1.0
+  discriminative_lr: true
+  backbone_lr_mult: 0.3
+  warmup_epochs: 1
+  gradient_accumulation_steps: 1
+  early_stopping:
+    monitor: val_acc
+    mode: max
+    patience: 6
+    min_delta: 0.001
+    min_epochs: 8           # resolution shift dips val for the first epochs
+
+tracking:
+  backend: mlflow
+  experiment: cub200-classification
+  run_name: resnet50_320
