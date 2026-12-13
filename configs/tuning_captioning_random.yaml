@@ -1,0 +1,32 @@
+# Captioning hyperparameter search - random.
+#
+# Same budget as the grid search so the comparison is fair (ADR-0002).
+#
+# Run: python -m src.cli tune --task captioning --config configs/tuning_captioning_random.yaml
+base_config: configs/captioning_resnet50.yaml
+
+budget:
+  epochs: null
+  subset: null
+
+search:
+  method: random
+  seed: 42
+  n_trials: 8
+  output_dir: outputs/tuning/captioning
+
+search_space:
+  train.lr:
+    type: log_uniform
+    low: 0.0001
+    high: 0.003
+  model.decoder_kwargs.hidden_dim:
+    type: categorical
+    values: [256, 512]
+  model.decoder_kwargs.num_layers:
+    type: categorical
+    values: [1, 2]
+  train.weight_decay:
+    type: log_uniform
+    low: 0.00001
+    high: 0.001

@@ -1,0 +1,58 @@
+# Colorization - from-scratch CNN backbone.
+#
+# Run: python -m src.cli train --task colorization --config configs/colorization_scratch.yaml
+run_name: colorize_scratch
+seed: 42
+
+data:
+  root: data/cub
+  image_size: 224
+  batch_size: 16
+  num_workers: 4
+  val_split: 0.1
+  subset: null
+  # Geometric-only augmentation (ADR-0010): no color jitter, no erasing.
+  augmentation:
+    crop_min_scale: 0.6
+    flip_prob: 0.5
+    rotation_deg: 15
+  # Class rebalancing over the joint ab histogram (ADR-0013).
+  rebalance_bins: 10
+  rebalance_gamma: 0.5
+  histogram_max_images: 1000
+
+model:
+  encoder: scratch_cnn
+  decoder: unet
+  in_channels: 1
+  encoder_kwargs:
+    feature_dim: 512
+    dropout: 0.0
+  decoder_kwargs:
+    base_width: 64
+
+train:
+  run_name: colorize_scratch
+  output_dir: outputs/checkpoints/colorize_scratch
+  epochs: 30
+  optimizer: adamw
+  lr: 0.0003
+  weight_decay: 0.0001
+  scheduler: cosine
+  min_lr: 0.00001
+  warmup_epochs: 2
+  amp: true
+  grad_clip: 1.0
+  discriminative_lr: false
+  artifact_every: 5
+  compute_ssim: true
+  early_stopping:
+    monitor: psnr
+    mode: max
+    patience: 8
+    min_epochs: 5
+
+tracking:
+  backend: mlflow
+  experiment: cub200-colorization
+  run_name: colorize_scratch

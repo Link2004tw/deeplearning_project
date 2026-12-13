@@ -36,18 +36,11 @@ def build_model(config: dict, num_classes: int, device: torch.device):
     model = ImageClassifier(encoder, num_classes=num_classes, dropout=dropout)
     return model.to(device)
 
-def get_tracker(cfg: dict):
-    tracking = cfg.get("tracking", {}) or {}
-    backend = tracking.get("backend", "mlflow")
-    if str(backend).lower() in {"", "none", "null"}:
-        return None
-    if backend == "mlflow":
-        return MLflowTracker(
-            experiment_name=tracking.get("experiment", "cub200"),
-            run_name=tracking.get("run_name") or cfg.get("run_name"),
-            tracking_uri=tracking.get("tracking_uri"),
-        )
-    return None
+def get_tracker(cfg: dict, task: str = "classification"):
+    """Build the tracker for a run config (see `build_tracker_from_config`)."""
+    from src.training.tracking import build_tracker_from_config
+
+    return build_tracker_from_config(cfg, task=task)
 
 def _deep_merge(base: dict, override: dict) -> dict:
     """Recursively merge override into base; override wins on conflicts."""
@@ -71,8 +64,13 @@ def _train_phase(cfg, train_loader, val_loader, test_loader, meta, device,
 
     model = build_model(cfg, num_classes, device)
 
-    if prev_checkpoint and Path(prev_checkpoint).exists():
-        ckpt = torch.load(prev_checkpoint, map_location=device)
+    if prev_checkpoint:
+        prev_path = Path(prev_checkpoint)
+        if not prev_path.exists():
+            raise FileNotFoundError(
+                f"Checkpoint to initialize from was not found: {prev_checkpoint}"
+            )
+        ckpt = torch.load(prev_path, map_location=device)
         model.load_state_dict(ckpt["model_state_dict"])
         print(f"  loaded checkpoint: {prev_checkpoint}")
 
@@ -114,7 +112,13 @@ def cmd_train(args):
     )
 
     phases = cfg.get("phases")
-    checkpoint_path = None
+    init_checkpoint = (
+        cfg.get("init_checkpoint")
+        or (cfg.get("train") or {}).get("init_checkpoint")
+    )
+    # For multi-phase runs the first phase warm-starts from init_checkpoint,
+    # then each phase warm-starts from the previous phase's best checkpoint.
+    checkpoint_path = init_checkpoint if phases else None
 
     if phases:
         for i, phase in enumerate(phases):
@@ -126,7 +130,7 @@ def cmd_train(args):
     else:
         checkpoint_path = _train_phase(
             cfg, train_loader, val_loader, test_loader, meta,
-            device, 0, 1, None
+            device, 0, 1, init_checkpoint
         )
 
     # Final evaluation using the last checkpoint
@@ -263,88 +267,400 @@ def cmd_predict(args):
         cv2.imwrite(str(out_path), cv2.cvtColor(overlay, cv2.COLOR_RGB2BGR))
         print(f"Grad-CAM overlay saved to {out_path}")    
 
+def _load_search_space(path: str) -> SearchSpace:
+    """Load a search space from a tuning config.
+
+    The tuning YAML may hold the space under ``search_space:``; a file that
+    only contains the space itself is also accepted.
+    """
+    cfg = load_config(path)
+    space_cfg = cfg.get("search_space")
+    if space_cfg is None:
+        reserved = {"base_config", "budget", "search", "search_space"}
+        space_cfg = {k: v for k, v in cfg.items() if k not in reserved}
+    return SearchSpace.from_dict(space_cfg)
+
+
+def _tuning_base_config(tuning_cfg: dict) -> dict:
+    """Load the base run config of a tuning config and apply its budget."""
+    base_cfg = load_config(tuning_cfg["base_config"])
+    budget = tuning_cfg.get("budget") or {}
+    if budget.get("epochs"):
+        base_cfg.setdefault("train", {})["epochs"] = int(budget["epochs"])
+    if budget.get("subset"):
+        base_cfg.setdefault("data", {})["subset"] = int(budget["subset"])
+    return base_cfg
+
+
 def cmd_tune(args):
+    """Hyperparameter tuning for classification."""
     cfg = load_config(args.config)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    base_cfg = load_config(cfg["base_config"])
-    base_cfg["train"]["epochs"] = cfg["budget"]["epochs"]
-    if cfg["budget"].get("subset"):
-        base_cfg["data"]["subset"] = cfg["budget"]["subset"]
+    base_cfg = _tuning_base_config(cfg)
 
     train_loader, val_loader, _, meta = build_dataloaders(base_cfg["data"])
     num_classes = meta["num_classes"]
 
-    search_space = SearchSpace.from_yaml(args.config)
-
-    tracker = get_tracker(base_cfg)
+    search_space = _load_search_space(args.config)
+    tracker = get_tracker(base_cfg, task="classification")
 
     def build_and_train(trial_cfg):
-        full_cfg = {**base_cfg}
-        for k, v in trial_cfg.items():
-            if k.startswith("train."):
-                full_cfg["train"][k.replace("train.", "")] = v 
-
-        model = build_model(full_cfg, num_classes, device) 
-        trainer = Trainer(model, train_loader, val_loader, full_cfg["train"], tracker)
+        model = build_model(trial_cfg, num_classes, device)
+        trainer = Trainer(model, train_loader, val_loader, trial_cfg["train"], tracker)
         history = trainer.fit()
-
         return {
             "val_acc": history["val_acc"][-1],
             "val_f1": history.get("val_f1", [0])[-1],
         }
 
-    if cfg["search"]["method"] == "grid":
+    search_cfg = cfg.get("search") or {}
+    method = search_cfg.get("method", "grid")
+    output_dir = search_cfg.get("output_dir", "outputs/tuning")
+    if method == "grid":
         searcher = GridSearcher(search_space, tracker)
-        results = searcher.run(base_cfg, build_and_train, output_dir="outputs/tuning")
+        results = searcher.run(
+            base_cfg,
+            build_and_train,
+            n_trials=search_cfg.get("n_trials"),
+            output_dir=output_dir,
+            metric_names=["val_acc", "val_f1"],
+        )
     else:
-        searcher = RandomSearcher(search_space, tracker, seed=cfg["search"].get("seed", 42))
-        n_trials = cfg["search"].get("n_trials", 20)
-        results = searcher.run(base_cfg, build_and_train, n_trials, output_dir="outputs/tuning")
+        searcher = RandomSearcher(search_space, tracker, seed=search_cfg.get("seed", 42))
+        n_trials = search_cfg.get("n_trials", 20)
+        results = searcher.run(
+            base_cfg,
+            build_and_train,
+            n_trials,
+            output_dir=output_dir,
+            metric_names=["val_acc", "val_f1"],
+        )
 
-    grid_path = Path("outputs/tuning/grid_search_trials.csv")
-    random_path = Path("outputs/tuning/random_search_trials.csv")
+    _write_tuning_comparison(output_dir, metric="val_acc")
+    return results
+
+
+def cmd_tune_colorization(args):
+    """Hyperparameter tuning for colorization (Task 2.1)."""
+    from src.pipelines import colorization as pipeline
+
+    cfg = load_config(args.config)
+    base_cfg = _tuning_base_config(cfg)
+    search_space = _load_search_space(args.config)
+    tracker = get_tracker(base_cfg, task="colorization")
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+    def build_and_train(trial_cfg):
+        trial_cfg = copy.deepcopy(trial_cfg)
+        trial_cfg.setdefault("run_name", base_cfg.get("run_name", "colorize_trial"))
+        trial_cfg.setdefault("tracking", {})["backend"] = "none"
+        result = pipeline.train(trial_cfg, device=str(device))
+        metrics = result["metrics"]
+        return {
+            "psnr": metrics["psnr"],
+            "val_loss": metrics.get("weighted_loss", metrics.get("l1_ab", 0.0)),
+            "ssim": metrics["ssim"],
+        }
+
+    search_cfg = cfg.get("search") or {}
+    method = search_cfg.get("method", "grid")
+    output_dir = search_cfg.get("output_dir", "outputs/tuning/colorization")
+    if method == "grid":
+        searcher = GridSearcher(search_space, tracker)
+        results = searcher.run(
+            base_cfg,
+            build_and_train,
+            n_trials=search_cfg.get("n_trials"),
+            output_dir=output_dir,
+            metric_names=["psnr", "val_loss", "ssim"],
+        )
+    else:
+        searcher = RandomSearcher(search_space, tracker, seed=search_cfg.get("seed", 42))
+        n_trials = search_cfg.get("n_trials", 20)
+        results = searcher.run(
+            base_cfg,
+            build_and_train,
+            n_trials,
+            output_dir=output_dir,
+            metric_names=["psnr", "val_loss", "ssim"],
+        )
+
+    _write_tuning_comparison(output_dir, metric="psnr")
+    return results
+
+
+def cmd_tune_captioning(args):
+    """Hyperparameter tuning for captioning (Task 2.2)."""
+    from src.pipelines import captioning as pipeline
+
+    cfg = load_config(args.config)
+    base_cfg = _tuning_base_config(cfg)
+    search_space = _load_search_space(args.config)
+    tracker = get_tracker(base_cfg, task="captioning")
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+    def build_and_train(trial_cfg):
+        trial_cfg = copy.deepcopy(trial_cfg)
+        trial_cfg.setdefault("run_name", base_cfg.get("run_name", "caption_trial"))
+        trial_cfg.setdefault("tracking", {})["backend"] = "none"
+        result = pipeline.train(trial_cfg, device=str(device))
+        metrics = result["metrics"]
+        return {
+            "bleu4": metrics["bleu4"],
+            "bleu1": metrics["bleu1"],
+            "val_loss": result["history"]["val_loss"][-1],
+        }
+
+    search_cfg = cfg.get("search") or {}
+    method = search_cfg.get("method", "grid")
+    output_dir = search_cfg.get("output_dir", "outputs/tuning/captioning")
+    if method == "grid":
+        searcher = GridSearcher(search_space, tracker)
+        results = searcher.run(
+            base_cfg,
+            build_and_train,
+            n_trials=search_cfg.get("n_trials"),
+            output_dir=output_dir,
+            metric_names=["bleu4", "bleu1", "val_loss"],
+        )
+    else:
+        searcher = RandomSearcher(search_space, tracker, seed=search_cfg.get("seed", 42))
+        n_trials = search_cfg.get("n_trials", 20)
+        results = searcher.run(
+            base_cfg,
+            build_and_train,
+            n_trials,
+            output_dir=output_dir,
+            metric_names=["bleu4", "bleu1", "val_loss"],
+        )
+
+    _write_tuning_comparison(output_dir, metric="bleu4")
+    return results
+
+
+def _write_tuning_comparison(output_dir: str, metric: str) -> None:
+    """Produce the grid-vs-random comparison when both CSVs exist."""
+    from src.tuning.compare import load_trials
+
+    grid_path = Path(output_dir) / "grid_search_trials.csv"
+    random_path = Path(output_dir) / "random_search_trials.csv"
     if grid_path.exists() and random_path.exists():
-        from src.tuning.compare import load_trials
         grid_results = load_trials(str(grid_path))
         random_results = load_trials(str(random_path))
-        compare_searchers(grid_results, random_results, output_dir="outputs/tuning")
-        print("Tuning comparison saved to outputs/tuning/")
+        compare_searchers(
+            grid_results, random_results, output_dir=str(output_dir), metric=metric
+        )
+        print(f"Tuning comparison saved to {output_dir}/")
 
-    
+
+def cmd_train_colorization(args):
+    """Train a colorization model (Task 2.1)."""
+    from src.pipelines import colorization as pipeline
+
+    cfg = load_config(args.config)
+    _apply_overrides(cfg, args)
+    device = torch.device(args.device) if args.device else torch.device(
+        "cuda" if torch.cuda.is_available() else "cpu"
+    )
+    print(f"Config: {args.config}")
+    print(f"Task: colorization | Device: {device}")
+    pipeline.train(cfg, device=str(device))
+
+
+def cmd_evaluate_colorization(args):
+    """Evaluate a colorization checkpoint (Task 2.1)."""
+    from src.pipelines import colorization as pipeline
+
+    cfg = load_config(args.config)
+    device = torch.device(args.device) if args.device else torch.device(
+        "cuda" if torch.cuda.is_available() else "cpu"
+    )
+    print(f"Config: {args.config}")
+    print(f"Task: colorization | Split: {args.split} | Device: {device}")
+    pipeline.evaluate(cfg, args.checkpoint, split=args.split, device=str(device))
+
+
+def cmd_predict_colorization(args):
+    """Colorize a single image (Task 2.1)."""
+    from src.pipelines import colorization as pipeline
+
+    cfg = load_config(args.config)
+    device = torch.device(args.device) if args.device else torch.device(
+        "cuda" if torch.cuda.is_available() else "cpu"
+    )
+    pipeline.predict(
+        cfg,
+        args.checkpoint,
+        args.image,
+        output_path=args.output,
+        device=str(device),
+    )
+
+
+def cmd_train_captioning(args):
+    """Train the captioning model (Task 2.2)."""
+    from src.pipelines import captioning as pipeline
+
+    cfg = load_config(args.config)
+    _apply_overrides(cfg, args)
+    device = torch.device(args.device) if args.device else torch.device(
+        "cuda" if torch.cuda.is_available() else "cpu"
+    )
+    print(f"Config: {args.config}")
+    print(f"Task: captioning | Device: {device}")
+    pipeline.train(cfg, device=str(device))
+
+
+def cmd_evaluate_captioning(args):
+    """Evaluate a captioning checkpoint (Task 2.2)."""
+    from src.pipelines import captioning as pipeline
+
+    cfg = load_config(args.config)
+    device = torch.device(args.device) if args.device else torch.device(
+        "cuda" if torch.cuda.is_available() else "cpu"
+    )
+    print(f"Config: {args.config}")
+    print(f"Task: captioning | Split: {args.split} | Device: {device}")
+    pipeline.evaluate(cfg, args.checkpoint, split=args.split, device=str(device))
+
+
+def cmd_predict_captioning(args):
+    """Generate a caption for a single image (Task 2.2)."""
+    from src.pipelines import captioning as pipeline
+
+    cfg = load_config(args.config)
+    device = torch.device(args.device) if args.device else torch.device(
+        "cuda" if torch.cuda.is_available() else "cpu"
+    )
+    pipeline.predict(cfg, args.checkpoint, args.image, device=str(device))
+
+
+# ---------------------------------------------------------------------------
+# Task registry (ADR-0021)
+# ---------------------------------------------------------------------------
+
+TASK_HANDLERS = {
+    "classification": {
+        "train": cmd_train,
+        "evaluate": cmd_evaluate,
+        "predict": cmd_predict,
+        "tune": cmd_tune,
+    },
+    "colorization": {
+        "train": cmd_train_colorization,
+        "evaluate": cmd_evaluate_colorization,
+        "predict": cmd_predict_colorization,
+        "tune": cmd_tune_colorization,
+    },
+    "captioning": {
+        "train": cmd_train_captioning,
+        "evaluate": cmd_evaluate_captioning,
+        "predict": cmd_predict_captioning,
+        "tune": cmd_tune_captioning,
+    },
+}
+
+
+def _apply_overrides(cfg: dict, args) -> None:
+    """Apply optional CLI overrides (used for smoke runs)."""
+    train_cfg = cfg.setdefault("train", {})
+    data_cfg = cfg.setdefault("data", {})
+    if getattr(args, "epochs", None):
+        train_cfg["epochs"] = int(args.epochs)
+    if getattr(args, "subset", None):
+        data_cfg["subset"] = int(args.subset)
+    if getattr(args, "run_name", None):
+        train_cfg["run_name"] = args.run_name
+        cfg["run_name"] = args.run_name
+        output_dir = Path(train_cfg.get("output_dir", Path("outputs/checkpoints") / args.run_name))
+        train_cfg["output_dir"] = output_dir
+
 
 def main():
-    parser = argparse.ArgumentParser(description="CUB-200 Classification Pipeline")
+    parser = argparse.ArgumentParser(
+        description="CUB-200 pipeline: classification, colorization and captioning"
+    )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
+    tasks = ["classification", "colorization", "captioning"]
+
+    def add_task_arg(sub):
+        sub.add_argument(
+            "--task",
+            choices=tasks,
+            default="classification",
+            help="Which task to run (default: classification)",
+        )
+
+    def add_common(sub):
+        sub.add_argument("--config", required=True, help="Path to YAML config")
+        sub.add_argument("--device", default=None, help="Device override (cuda, cpu)")
+        sub.add_argument("--epochs", type=int, default=None, help="Override the epoch count")
+        sub.add_argument("--subset", type=int, default=None, help="Override the training subset size")
+        sub.add_argument("--run-name", default=None, help="Override the run name")
+
     # Train
-    p_train = subparsers.add_parser("train", help="Train a classification model")
-    p_train.add_argument("--config", required=True, help="Path to YAML config")
+    p_train = subparsers.add_parser("train", help="Train a model")
+    add_task_arg(p_train)
+    add_common(p_train)
     p_train.set_defaults(func=cmd_train)
 
     # Evaluate
     p_eval = subparsers.add_parser("evaluate", help="Evaluate a trained model")
-    p_eval.add_argument("--config", required=True, help="Path to YAML config")
+    add_task_arg(p_eval)
+    add_common(p_eval)
     p_eval.add_argument("--checkpoint", required=True, help="Path to model checkpoint")
+    p_eval.add_argument("--split", default="test", help="Which split to evaluate (val/test)")
     p_eval.add_argument("--gradcam", action="store_true", help="Generate Grad-CAM grid")
     p_eval.set_defaults(func=cmd_evaluate)
 
     # Predict
     p_pred = subparsers.add_parser("predict", help="Predict on a single image")
-    p_pred.add_argument("--config", required=True, help="Path to YAML config")
+    add_task_arg(p_pred)
+    add_common(p_pred)
     p_pred.add_argument("--checkpoint", required=True, help="Path to model checkpoint")
     p_pred.add_argument("--image", required=True, help="Path to input image")
+    p_pred.add_argument("--output", default=None, help="Where to write the result image")
     p_pred.add_argument("--gradcam", action="store_true", help="Generate Grad-CAM overlay")
     p_pred.set_defaults(func=cmd_predict)
 
     # Tune
     p_tune = subparsers.add_parser("tune", help="Run hyperparameter tuning")
-    p_tune.add_argument("--config", required=True, help="Path to tuning YAML config")
+    add_task_arg(p_tune)
+    add_common(p_tune)
     p_tune.set_defaults(func=cmd_tune)
 
     args = parser.parse_args()
-    args.func(args)
+
+    handlers = TASK_HANDLERS.get(args.task)
+    if handlers is None:
+        parser.error(f"Unknown task '{args.task}'. Choose from: {', '.join(tasks)}")
+    handler = handlers.get(args.command)
+    if handler is None:
+        parser.error(f"Task '{args.task}' does not support '{args.command}'")
+
+    try:
+        handler(args)
+    except KeyboardInterrupt:
+        print("\nInterrupted.", file=sys.stderr)
+        sys.exit(130)
+    except (FileNotFoundError, ValueError, KeyError) as error:
+        # Readable errors instead of a traceback.
+        print(f"Error: {error}", file=sys.stderr)
+        sys.exit(1)
+    except RuntimeError as error:
+        message = str(error)
+        if "CUDA out of memory" in message:
+            print(
+                "Error: CUDA out of memory. Lower data.batch_size or "
+                "data.image_size in the config, then retry.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        print(f"Error: {message}", file=sys.stderr)
+        sys.exit(1)
 
 
-if __name__ == "__main__":    
+if __name__ == "__main__":
     main()

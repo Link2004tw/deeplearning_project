@@ -1,17 +1,32 @@
-lr:
-  type: log_uniform
-  low: 0.00001
-  high: 0.01
+# Classification hyperparameter search - random.
+#
+# Same budget as the grid search so the comparison is fair.
+#
+# Run: python -m src.cli tune --config configs/tuning_random.yaml
+base_config: configs/cls_scratch.yaml
 
-batch_size:
-  type: categorical
-  values: [32, 64]
+budget:
+  epochs: null
+  subset: null
 
-weight_decay:
-  type: log_uniform
-  low: 0.00001
-  high: 0.001
+search:
+  method: random
+  seed: 42
+  n_trials: 8
+  output_dir: outputs/tuning
 
-optimizer:
-  type: categorical
-  values: ["adam", "sgd"]
+search_space:
+  train.lr:
+    type: log_uniform
+    low: 0.00001
+    high: 0.01
+  data.batch_size:
+    type: categorical
+    values: [32, 64]
+  train.weight_decay:
+    type: log_uniform
+    low: 0.00001
+    high: 0.001
+  train.optimizer:
+    type: categorical
+    values: ["adam", "sgd"]

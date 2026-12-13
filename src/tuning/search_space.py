@@ -30,9 +30,32 @@ class ParamSpec:
                 raise ValueError(f"{self.param_type.value} param requires 'low' and 'high'")
 
 
-class SearchSpace: 
+class SearchSpace:
     def __init__(self, params: Dict[str, ParamSpec]):
         self.params = params
+
+    @staticmethod
+    def apply_params(base_cfg: Dict[str, Any], params: Dict[str, Any]) -> Dict[str, Any]:
+        """Apply sampled parameters onto a config.
+
+        A dotted key targets a config section (``"train.lr"`` sets
+        ``cfg["train"]["lr"]``); a plain key sets a top-level entry. This is
+        what lets one search space cover hyper-parameters of several
+        sections (``train.*``, ``data.*``) without the caller re-implementing
+        the mapping.
+        """
+        import copy
+
+        result = copy.deepcopy(base_cfg)
+        for key, value in params.items():
+            if "." in key:
+                section, field = key.split(".", 1)
+                if not isinstance(result.get(section), dict):
+                    result[section] = {}
+                result[section][field] = value
+            else:
+                result[key] = value
+        return result
 
 
     @classmethod
