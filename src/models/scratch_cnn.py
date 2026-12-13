@@ -1,5 +1,7 @@
 """Scratch CNN encoder with residual connections for CUB-200 classification."""
 
+from typing import List
+
 import torch
 import torch.nn as nn
 from .encoder import BaseEncoder
@@ -88,12 +90,22 @@ class ScratchCNN(BaseEncoder):
         )
 
     def forward_features(self, x: torch.Tensor) -> torch.Tensor:
+        return self.feature_maps(x)[-1]
+
+    def feature_maps(self, x: torch.Tensor) -> List[torch.Tensor]:
+        """Stage feature maps, shallow -> deep (ADR-0008).
+
+        Returns the output of layer1..layer4 (post-activation): 56x56/64ch,
+        28x28/128ch, 14x14/256ch and 7x7/512ch for a 224px input. The
+        resolutions match ResNetEncoder's ladder, the channel counts do not,
+        which is why the U-Net decoder projects each skip to a common width.
+        """
         x = self.stem(x)
-        x = self.layer1(x)
-        x = self.layer2(x)
-        x = self.layer3(x)
-        x = self.layer4(x)
-        return x
+        f1 = self.layer1(x)
+        f2 = self.layer2(f1)
+        f3 = self.layer3(f2)
+        f4 = self.layer4(f3)
+        return [f1, f2, f3, f4]
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         x = self.forward_features(x)

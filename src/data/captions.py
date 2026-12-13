@@ -5,6 +5,10 @@ from difflib import get_close_matches
 
 PAD, SOS, EOS, UNK = "<pad>", "<sos>", "<eos>", "<unk>"
 
+# Numeric ids of the special tokens. The vocabulary always inserts them in
+# this order, so these ids are valid for any Vocabulary instance.
+PAD_IDX, SOS_IDX, EOS_IDX, UNK_IDX = 0, 1, 2, 3
+
 def split_description(description: str):
     """
     Split the description into a list of sentences.

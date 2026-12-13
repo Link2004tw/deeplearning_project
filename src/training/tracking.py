@@ -121,3 +121,28 @@ def get_tracker(backend: str, **kwargs) -> Optional[Tracker]:
     if name == "wandb":
         return WandbTracker(**kwargs)
     raise ValueError(f"Unknown tracker backend: {backend}")
+
+
+def build_tracker_from_config(
+    cfg: Dict[str, Any],
+    task: str = "classification",
+) -> Optional[Tracker]:
+    """Build a tracker from a run config's ``tracking:`` section.
+
+    Runs are tagged with their task (``classification``, ``colorization``,
+    ``captioning``) so every MLflow run can be filtered by task (ADR-0023).
+    """
+    tracking = cfg.get("tracking", {}) or {}
+    backend = tracking.get("backend", "mlflow")
+    if str(backend).lower() in {"", "none", "null"}:
+        return None
+    tags = dict(tracking.get("tags") or {})
+    tags.setdefault("task", task)
+    if backend == "mlflow":
+        return MLflowTracker(
+            experiment_name=tracking.get("experiment", "cub200"),
+            run_name=tracking.get("run_name") or cfg.get("run_name"),
+            tracking_uri=tracking.get("tracking_uri"),
+            tags=tags,
+        )
+    return None
