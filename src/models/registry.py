@@ -56,6 +56,7 @@ def _build_resnet18(
     freeze: str = "none",
     unfreeze_last_n: int = 1,
     unfreeze_blocks: int = 0,
+    in_channels: int = 3,
 ) -> BaseEncoder:
     from .resnet import ResNetEncoder
     return ResNetEncoder(
@@ -65,6 +66,7 @@ def _build_resnet18(
         freeze=freeze,
         unfreeze_last_n=unfreeze_last_n,
         unfreeze_blocks=unfreeze_blocks,
+        in_channels=in_channels,
     )
 
 
@@ -75,6 +77,7 @@ def _build_resnet50(
     freeze: str = "none",
     unfreeze_last_n: int = 1,
     unfreeze_blocks: int = 0,
+    in_channels: int = 3,
 ) -> BaseEncoder:
     from .resnet import ResNetEncoder
     return ResNetEncoder(
@@ -84,6 +87,7 @@ def _build_resnet50(
         freeze=freeze,
         unfreeze_last_n=unfreeze_last_n,
         unfreeze_blocks=unfreeze_blocks,
+        in_channels=in_channels,
     )
 
 

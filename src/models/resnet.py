@@ -1,6 +1,6 @@
 """ResNet encoder wrapper for transfer learning."""
 
-from typing import Optional
+from typing import List, Optional
 
 import torch
 import torch.nn as nn
@@ -18,6 +18,35 @@ _RESNET_BUILDERS = {
 }
 
 
+def _replace_conv1_channels(conv1: nn.Conv2d, in_channels: int) -> nn.Conv2d:
+    """Replace a 3-channel stem conv with an ``in_channels``-channel one.
+
+    The new weights are the mean of the original weights over the channel
+    dimension (ADR-0005), so a pretrained stem keeps its response to the
+    average colour of the input rather than its response to one arbitrary
+    channel. Used for colorization, where the model consumes a single
+    lightness channel ``L`` instead of RGB.
+    """
+    new_conv = nn.Conv2d(
+        in_channels,
+        conv1.out_channels,
+        kernel_size=conv1.kernel_size,
+        stride=conv1.stride,
+        padding=conv1.padding,
+        bias=conv1.bias is not None,
+    )
+    with torch.no_grad():
+        weight = conv1.weight.detach()
+        if weight.shape[1] != in_channels:
+            weight = weight.mean(dim=1, keepdim=True)
+        if weight.shape[1] != in_channels:
+            weight = weight.expand(-1, in_channels, -1, -1)
+        new_conv.weight.copy_(weight)
+        if conv1.bias is not None:
+            new_conv.bias.copy_(conv1.bias.detach())
+    return new_conv
+
+
 class ResNetEncoder(BaseEncoder):
     """ResNet encoder with optional projection and fine-tuning modes."""
 
@@ -29,17 +58,26 @@ class ResNetEncoder(BaseEncoder):
         freeze: str = "none",
         unfreeze_last_n: int = 1,
         unfreeze_blocks: int = 0,
+        in_channels: int = 3,
     ):
         if model_name not in _RESNET_BUILDERS:
             raise ValueError(
                 f"Unknown ResNet model: {model_name}. "
                 f"Available: {list(_RESNET_BUILDERS.keys())}"
             )
+        if int(in_channels) not in (1, 3):
+            raise ValueError(
+                f"in_channels must be 1 or 3 (got {in_channels}). "
+                "1-channel input replaces conv1 with a channel-averaged copy."
+            )
 
         builder, weights_enum = _RESNET_BUILDERS[model_name]
         backbone = builder(weights=weights_enum.DEFAULT if pretrained else None)
         backbone_dim = backbone.fc.in_features
         backbone.fc = nn.Identity()
+
+        if int(in_channels) != 3:
+            backbone.conv1 = _replace_conv1_channels(backbone.conv1, int(in_channels))
 
         resolved_dim = int(feature_dim) if feature_dim is not None else backbone_dim
         super().__init__(feature_dim=resolved_dim)
@@ -96,15 +134,27 @@ class ResNetEncoder(BaseEncoder):
             param.requires_grad = True
 
     def forward_features(self, x: torch.Tensor) -> torch.Tensor:
+        return self.feature_maps(x)[-1]
+
+    def feature_maps(self, x: torch.Tensor) -> List[torch.Tensor]:
+        """Stage feature maps, shallow -> deep (ADR-0008).
+
+        Returns the output of layer1..layer4 (post-activation). For a 224px
+        input these are 56x56, 28x28, 14x14 and 7x7 with 256, 512, 1024 and
+        2048 channels respectively.
+
+        ``forward_features`` is kept as a thin wrapper so the M1 pooled-vector
+        path (``forward``) computes exactly what it computed before.
+        """
         x = self.backbone.conv1(x)
         x = self.backbone.bn1(x)
         x = self.backbone.relu(x)
         x = self.backbone.maxpool(x)
-        x = self.backbone.layer1(x)
-        x = self.backbone.layer2(x)
-        x = self.backbone.layer3(x)
-        x = self.backbone.layer4(x)
-        return x
+        f1 = self.backbone.layer1(x)
+        f2 = self.backbone.layer2(f1)
+        f3 = self.backbone.layer3(f2)
+        f4 = self.backbone.layer4(f3)
+        return [f1, f2, f3, f4]
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         x = self.forward_features(x)
