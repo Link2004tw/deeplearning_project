@@ -137,3 +137,123 @@ def test_compare_searchers(tmp_path):
     assert (tmp_path / "tuning" / "tuning_comparison.csv").exists()
     assert (tmp_path / "tuning" / "tuning_comparison.png").exists()
     assert (tmp_path / "tuning" / "tuning_comparison.json").exists()
+
+
+# ---------------------------------------------------------------------------
+# M2 generalisation (ADR-0002): task-agnostic metric columns, crash-safe CSVs
+# ---------------------------------------------------------------------------
+
+
+class _M2Trainer:
+    """Returns colorization-style metrics instead of classification metrics."""
+
+    def __init__(self):
+        self.call_count = 0
+
+    def __call__(self, cfg):
+        self.call_count += 1
+        return {
+            "psnr": 20.0 + self.call_count,
+            "val_loss": 0.5,
+            "ssim": 0.6,
+            "time_s": 1.0,
+        }
+
+
+def test_grid_searcher_writes_task_specific_metric_columns(tmp_path):
+    space = SearchSpace({
+        "train.lr": ParamSpec(ParamType.CATEGORICAL, values=[0.001, 0.01]),
+    })
+    searcher = GridSearcher(space)
+    searcher.run(
+        base_cfg={"epochs": 1},
+        build_and_train_fn=_M2Trainer(),
+        output_dir=str(tmp_path / "tuning"),
+        metric_names=["psnr", "val_loss", "ssim"],
+    )
+
+    import csv
+
+    with open(tmp_path / "tuning" / "grid_search_trials.csv") as f:
+        rows = list(csv.DictReader(f))
+    assert len(rows) == 2
+    assert "psnr" in rows[0]
+    assert "val_acc" not in rows[0]
+    assert float(rows[0]["psnr"]) > 20.0
+    # The sampled parameters travel with the row.
+    assert "train.lr" in rows[0]["params"]
+
+
+def test_random_searcher_persists_every_trial(tmp_path):
+    """Regression: every finished trial must be on disk, not just the last."""
+    space = SearchSpace({
+        "train.lr": ParamSpec(ParamType.LOG_UNIFORM, low=1e-4, high=1e-2),
+    })
+    searcher = RandomSearcher(space, seed=7)
+    results = searcher.run(
+        base_cfg={"epochs": 1},
+        build_and_train_fn=_M2Trainer(),
+        n_trials=5,
+        output_dir=str(tmp_path / "tuning"),
+        metric_names=["psnr", "val_loss", "ssim"],
+    )
+    assert len(results) == 5
+
+    import csv
+
+    with open(tmp_path / "tuning" / "random_search_trials.csv") as f:
+        rows = list(csv.DictReader(f))
+    assert len(rows) == 5
+    assert [int(row["trial_id"]) for row in rows] == [0, 1, 2, 3, 4]
+
+
+def test_load_trials_round_trips_params_and_metrics(tmp_path):
+    from src.tuning.compare import load_trials
+
+    space = SearchSpace({
+        "train.lr": ParamSpec(ParamType.CATEGORICAL, values=[0.001]),
+        "train.weight_decay": ParamSpec(ParamType.CATEGORICAL, values=[0.0001]),
+    })
+    searcher = GridSearcher(space)
+    searcher.run(
+        base_cfg={"epochs": 1},
+        build_and_train_fn=_M2Trainer(),
+        output_dir=str(tmp_path / "tuning"),
+        metric_names=["psnr", "val_loss", "ssim"],
+    )
+
+    trials = load_trials(str(tmp_path / "tuning" / "grid_search_trials.csv"))
+    assert len(trials) == 1
+    assert trials[0].params["train.lr"] == 0.001
+    assert trials[0].metrics["psnr"] == pytest.approx(21.0)
+    assert "time_s" in trials[0].metrics
+
+
+def test_compare_searchers_works_with_a_task_metric(tmp_path):
+    from src.tuning.compare import compare_searchers
+
+    grid_results = [
+        TrialResult(0, "grid", {"train.lr": 0.001}, {"psnr": 21.0, "time_s": 10}),
+        TrialResult(1, "grid", {"train.lr": 0.01}, {"psnr": 23.0, "time_s": 12}),
+    ]
+    random_results = [
+        TrialResult(0, "random", {"train.lr": 0.005}, {"psnr": 22.0, "time_s": 11}),
+    ]
+    summary = compare_searchers(
+        grid_results, random_results, output_dir=str(tmp_path / "tuning"), metric="psnr"
+    )
+    assert summary["grid"]["best_score"] == 23.0
+    assert summary["random"]["best_score"] == 22.0
+
+
+def test_apply_params_targets_nested_sections():
+    base = {"train": {"lr": 0.001, "epochs": 10}, "data": {"batch_size": 32}}
+    updated = SearchSpace.apply_params(
+        base, {"train.lr": 0.01, "data.batch_size": 64, "run_name": "x"}
+    )
+    assert updated["train"]["lr"] == 0.01
+    assert updated["train"]["epochs"] == 10  # untouched
+    assert updated["data"]["batch_size"] == 64
+    assert updated["run_name"] == "x"
+    # The base config must not be mutated.
+    assert base["train"]["lr"] == 0.001

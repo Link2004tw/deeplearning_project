@@ -24,26 +24,42 @@ class TrialResult:
         }
 
 def load_trials(csv_path: str) -> List[TrialResult]:
+    """Load trials from a searcher CSV.
+
+    The current schema stores the sampled parameters as a JSON blob in a
+    ``params`` column and the task metrics in their own columns, so the same
+    loader works for classification (``val_acc``/``val_f1``), colorization
+    (``psnr``/``val_loss``) and captioning (``bleu4``/``val_loss``). Older
+    CSVs without a ``params`` column are still read by treating every
+    non-fixed column as a parameter.
+    """
     df = pd.read_csv(csv_path)
     trials = []
-    param_cols = [c for c in df.columns if c not in ["trial_id", "search_type", "val_acc", "val_f1", "time_s"]]
+    fixed = {"trial_id", "search_type", "time_s", "params"}
     for _, row in df.iterrows():
-        params = {
-            col: row[col] for col in param_cols
-        } 
+        if "params" in df.columns and isinstance(row["params"], str):
+            try:
+                params = json.loads(row["params"])
+            except json.JSONDecodeError:
+                params = {}
+        else:
+            params = {c: row[c] for c in df.columns if c not in fixed}
         metrics = {
-            "val_acc": row["val_acc"],
-            "val_f1": row["val_f1"],
-            "time_s": row["time_s"],
+            c: row[c]
+            for c in df.columns
+            if c not in fixed and c not in params
         }
-        trials.append(TrialResult(
-            trial_id=int(row["trial_id"]),
-            search_type=row["search_type"],
-            params=params,
-            metrics=metrics,
-        ))
+        metrics["time_s"] = row["time_s"]
+        trials.append(
+            TrialResult(
+                trial_id=int(row["trial_id"]),
+                search_type=row["search_type"],
+                params=params,
+                metrics=metrics,
+            )
+        )
 
-    return trials 
+    return trials
 
 def compare_searchers(
         grid_results: List[TrialResult],
@@ -128,13 +144,21 @@ def compare_searchers(
 
     # Plot 3: Parameter importance (for random search - correlation with metric)
     if len(random_df) > 5:
-        param_cols = [c for c in random_df.columns if c not in ["trial_id", "search_type", "val_acc", "val_f1", "time_s", "params"]]
+        param_cols = []
+        for _, row in random_df.iterrows():
+            if isinstance(row.get("params"), dict):
+                param_cols.extend(row["params"].keys())
+        param_cols = sorted(set(param_cols))
         if param_cols:
+            flat_params = pd.json_normalize(random_df["params"])
             fig, axes = plt.subplots(1, len(param_cols), figsize=(4 * len(param_cols), 4))
             if len(param_cols) == 1:
                 axes = [axes]
             for ax, param in zip(axes, param_cols):
-                ax.scatter(random_df[param], random_df[metric], alpha=0.6)
+                if param not in flat_params.columns:
+                    ax.set_visible(False)
+                    continue
+                ax.scatter(flat_params[param], random_df[metric], alpha=0.6)
                 ax.set_xlabel(param)
                 ax.set_ylabel(metric)
                 ax.set_title(f"{param} vs {metric}")
