@@ -119,6 +119,15 @@ def main() -> int:
             f"{task}: {winner['label']} ({winner['metric']}={winner['value']:.4f}) "
             f"-> {winner['checkpoint']}"
         )
+
+    # The winners are written to a file, so the packaging script and the
+    # final evaluation always use the same ones.
+    selection_path = ROOT / "outputs" / "metrics" / "final_selection.json"
+    selection_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(selection_path, "w") as f:
+        json.dump(winners, f, indent=2)
+    print(f"\nwritten: {selection_path}")
+
     print(
         "\nNext step (the test split is touched once per task):\n"
         "  bash scripts/run_final_evaluation.sh \\\n"
