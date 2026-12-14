@@ -280,14 +280,16 @@ reduced (see `docs/phase2-spike.md`).
 <!-- table:colorization_tuning_summary -->
 | Search | Trials | Best metric | Mean metric | Total time (h) |
 |---|---:|---:|---:|---:|
-| Grid search | 0 | - | - | - |
+| Grid search | 1 | 23.196 | 23.196 | 0.51 |
 | Random search | 0 | - | - | - |
 <!-- /table -->
 
 <!-- table:colorization_tuning -->
 **Grid search**
 
-_not finished yet_
+| Trial | Parameters | PSNR | BLEU-1 | Time (min) |
+|---:|---|---:|---:|---:|
+| 0 | train.backbone_lr_mult=0.1, train.lr=0.0001 | 23.196 | - | 30.5 |
 
 **Random search**
 
