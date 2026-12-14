@@ -170,9 +170,9 @@ def compare_models_gradcam(
 
             gradcam.remove_hooks()
 
-        plt.tight_layout()
+    plt.tight_layout()
 
-        if save_path:
-            fig.savefig(save_path, dpi=200, bbox_inches="tight")
+    if save_path:
+        fig.savefig(save_path, dpi=200, bbox_inches="tight")
 
-        return fig 
+    return fig
