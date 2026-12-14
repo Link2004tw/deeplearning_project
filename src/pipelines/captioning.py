@@ -25,6 +25,7 @@ from src.training.caption_trainer import CaptionTrainer
 from src.training.tracking import build_tracker_from_config
 from src.utils.seed import seed_everything
 from src.visualization.captioning import plot_caption_samples
+from src.visualization.plots import plot_task_curves
 
 TASK = "captioning"
 
@@ -149,12 +150,23 @@ def train(
 
     samples = _sample_figure(model, meta, dev, run_name)
 
+    # Training curves (requirement: train vs. validation curves for every task).
+    curves_path = Path("outputs/figures") / f"{run_name}_curves.png"
+    plot_task_curves(
+        history,
+        metric_key="bleu4",
+        metric_label="BLEU-4",
+        title=f"{run_name} - training curves",
+        save_path=str(curves_path),
+    )
+
     if tracker is not None:
         tracker.log_metrics(
             {k: v for k, v in metrics.items() if k != "n_samples"}, step=trainer.best_epoch
         )
         if samples:
             tracker.log_artifact(samples)
+        tracker.log_artifact(str(curves_path))
         tracker.finish()
 
     print(
@@ -167,13 +179,14 @@ def train(
             f"BLEU-4 {metrics['baseline_bleu4']:.4f} | "
             f"ROUGE-L {metrics['baseline_rouge_l']:.4f}"
         )
-    print(f"Metrics: {metrics_path}")
+    print(f"Metrics: {metrics_path} | Curves: {curves_path}")
 
     return {
         "history": history,
         "metrics": metrics,
         "metrics_path": str(metrics_path),
         "figure_path": samples,
+        "curves_path": str(curves_path),
         "checkpoint": str(trainer.output_dir / "best.pt"),
     }
 

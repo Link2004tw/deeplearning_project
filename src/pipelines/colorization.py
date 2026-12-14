@@ -30,6 +30,7 @@ from src.training.colorization_trainer import ColorizationTrainer
 from src.training.tracking import build_tracker_from_config
 from src.utils.seed import seed_everything
 from src.visualization.colorization import plot_colorization_grid
+from src.visualization.plots import plot_task_curves
 
 TASK = "colorization"
 
@@ -159,11 +160,22 @@ def train(
         title=f"{run_name} - validation samples",
     )
 
+    # Training curves (requirement: train vs. validation curves for every task).
+    curves_path = Path("outputs/figures") / f"{run_name}_curves.png"
+    plot_task_curves(
+        history,
+        metric_key="psnr",
+        metric_label="PSNR (dB)",
+        title=f"{run_name} - training curves",
+        save_path=str(curves_path),
+    )
+
     if tracker is not None:
         tracker.log_metrics(
             {k: v for k, v in metrics.items() if k != "n_samples"}, step=trainer.best_epoch
         )
         tracker.log_artifact(str(grid_path))
+        tracker.log_artifact(str(curves_path))
         tracker.finish()
 
     print(
@@ -171,13 +183,14 @@ def train(
         f"(grayscale baseline {metrics['grayscale_baseline_psnr']:.2f} dB) | "
         f"SSIM: {metrics['ssim']:.4f} | L1(ab): {metrics['l1_ab']:.4f}"
     )
-    print(f"Metrics: {metrics_path} | Figure: {grid_path}")
+    print(f"Metrics: {metrics_path} | Figure: {grid_path} | Curves: {curves_path}")
 
     return {
         "history": history,
         "metrics": metrics,
         "metrics_path": str(metrics_path),
         "figure_path": str(grid_path),
+        "curves_path": str(curves_path),
         "checkpoint": str(trainer.output_dir / "best.pt"),
     }
 
