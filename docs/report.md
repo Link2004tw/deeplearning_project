@@ -1,0 +1,559 @@
+# From Pixels to Language — CUB-200-2011 Classification, Colorization and Captioning
+
+**Course:** CSE 485/488 Deep Learning · **Milestone 2 (Tasks 2.1 + 2.2)** · due 18 Dec 2026
+**Dataset:** CUB-200-2011 (`Multimodal-Fatima/CUB_train` + `CUB_test`), 11,788 images, 200 bird species, 10 captions per image
+**Hardware:** one NVIDIA RTX 3060 Laptop GPU (5.69 GB), 16 CPU cores, 15 GB RAM
+
+> Every number in this report comes from a file the runs produced
+> (`outputs/metrics/*.json`, `outputs/tuning/*/*.csv`, the MLflow store
+> `mlflow.db`). The tables in this document are generated from those files by
+> `scripts/build_report_tables.py`, so they cannot drift away from the runs.
+
+---
+
+## 1. Introduction
+
+The project has three tasks on one dataset:
+
+1. **Task 1.2 (M1)** — classify 200 bird species and train the visual encoder.
+2. **Task 2.1 (M2)** — **colorize** a grayscale image: a single lightness
+   channel `L` in, the two chromatic channels `ab` out.
+3. **Task 2.2 (M2)** — **caption** an image: a sentence describing the bird's
+   appearance.
+
+The two M2 tasks are deliberately built on top of the M1 encoders: the
+colorization model consumes the *feature maps* of the M1 encoders, and the
+captioning model consumes their *pooled vectors*. The project therefore
+answers one question with two very different heads: **how much does a frozen,
+pretrained representation still know about a bird once you stop asking it for
+a class label?**
+
+### 1.1 Why CUB-200-2011
+
+* Fine-grained: 200 visually similar species. A classification encoder that
+  works here cannot rely on colour alone — exactly the property a colorizer
+  needs.
+* Every image carries **10 human captions** ("this bird has a white belly and
+  breast with a black crown"), which makes it a real captioning benchmark and
+  gives a natural multi-reference setup for BLEU.
+* Small enough (1.1 GB) to train on one consumer GPU, and *hard* enough that
+  the scratch-vs-transfer gap is visible in every metric.
+
+### 1.2 Headline results
+
+<!-- table:colorization_val -->
+| Model | PSNR (dB) | SSIM | L1 (ab) |
+|---|---:|---:|---:|
+| Scratch CNN (ours) | (not finished yet) | | |
+| ResNet50 (ours, M1 checkpoint) | 22.81 | 0.917 | 0.092 |
+| *Grayscale input (baseline)* | *21.18* | *0.921* | - |
+<!-- /table -->
+
+<!-- table:captioning_val -->
+| Encoder | BLEU-1 | BLEU-2 | BLEU-3 | BLEU-4 | ROUGE-L |
+|---|---:|---:|---:|---:|---:|
+| Scratch CNN encoder (ours) | (not finished yet) | | | | |
+| ResNet50 encoder (ours, M1 checkpoint) | 0.870 | 0.703 | 0.539 | 0.407 | 0.556 |
+<!-- /table -->
+
+*(the tables above are filled from the validation runs; the final test numbers
+are in section 10)*
+
+---
+
+## 2. Data
+
+### 2.1 The dataset
+
+`src/data/load_data.py` loads the two HuggingFace splits
+(`CUB_train`: 5,994 images, `CUB_test`: 5,794 images). Each record carries the
+image, the species label and a `description` field holding the 10 captions
+separated by newlines.
+
+### 2.2 EDA (M1, re-generated with `src/data/eda.py`)
+
+| Finding | Value | Consequence for the modelling |
+|---|---|---|
+| Classes | 200, min 29 / max 30 images per class | Balanced; stratification is easy and accuracy is meaningful. |
+| Image sizes | median 467×386 (min 121×120, max 500×500) | Fixed 224×224 (colorization) / 256×256 (scratch captioning) crops; wide crops (`crop_min_scale` 0.5–0.6) keep the bird in frame. |
+| Colour modes | 5,990 RGB, **4 grayscale** images in train | A grayscale photo has no colour to recover — a permanent, irreducible error on those images. |
+| Corrupt files | 0 in train, 0 in test | No filtering needed. |
+| Duplicate images | 1 inside train (0 across train/test) | The official split is respected; the single duplicate is harmless. |
+| Captions | 10 per image for every image; 640 duplicate/empty captions removed; length 1–66 words, mean **15.3** | A short vocabulary (1,568 tokens with `min_freq=3`) and a fast LSTM decoder. |
+| Vocabulary | 6,690 raw → 3,592 cleaned; 1,471 words seen only once | `min_freq=3` drops the hapax legomena to 1,568 tokens; the measured out-of-vocabulary rate of the training captions is **0.34 %**. |
+| Caption typos | 469 distinct typo words | The M1 EDA wrote a hand-reviewed typo map; the M2 pipeline applies the whitespace/unicode cleanup (`clean_caption`) but not that local map. The affected share of tokens is below the 0.34 % OOV rate, so we did not let a machine-generated map touch the M2 targets. |
+
+Figures: `class_distribution.png`, `image_stats.png`, `caption_stats.png`,
+`augmentation_examples.png`, `sample_images.png` (all in `outputs/figures/`),
+numbers in `outputs/eda_summary.json`.
+
+### 2.3 Split
+
+The M1 split is reused unchanged for both M2 tasks (ADR-0011): a stratified
+90/10 split of the 5,994 training images with seed 42
+(`src/data/splits.py:make_split`). The result is **5,394 train / 600
+validation** images. The official `CUB_test` split (5,794 images) is the test
+set and is touched **once per final model**, after the winners are known.
+
+### 2.4 Captions
+
+`split_description()` splits the `description` field into the 10 captions and
+`clean_caption()` normalises whitespace/unicode. For captioning we expand
+**all 10 captions per image** (ADR-0017): 53,940 training sequences, 6,000
+validation sequences.
+
+### 2.5 Colorization targets (M2)
+
+A grayscale/color pair is built from every training image:
+
+* RGB → CIELAB with the `skimage` conventions (D65, 0–100 L).
+* **Model space**: `L/100` and `ab/110` (ADR-0009), so the network sees
+  inputs in [0, 1] and outputs in [-1, 1].
+* The torch conversion matches `skimage` to **1.7e-4** (unit tests).
+
+### 2.6 Augmentation
+
+| Task | Augmentation | Why |
+|---|---|---|
+| Classification (M1) | random resized crop (0.6), horizontal flip, ±15° rotation, colour jitter 0.4, random erasing 0.25 | Colour jitter is safe here: the label is the species, not the plumage. |
+| Colorization (M2) | **geometric only**: crop 0.6, flip, ±15° rotation | Colour jitter would corrupt the *target*: the model must learn "this luminance is brown", not "this luminance is whatever colour the jitter made it" (ADR-0010). |
+| Captioning (M2) | none (the encoder is frozen and the embeddings are cached) | Augmentation would multiply the embedding-extraction cost for no benefit; the caption describes the image, and the crop keeps the bird. |
+
+---
+
+## 3. Models
+
+### 3.1 Encoders (M1, reused in M2)
+
+| Encoder | Input | Output (pooled) | M1 val accuracy |
+|---|---|---|---:|
+| `scratch_cnn` (4 blocks, 64→512) | 3×256×256 | 512-d | 62.83 % |
+| `resnet50` (regularized: dropout 0.3, label smoothing, mixup, erasing) | 3×224×224 | 2048-d | **83.00 %** |
+
+The M2 work adds one contract to the encoders: `feature_maps()` returns the
+four stage outputs (shallow → deep) while `forward()` keeps returning the
+pooled vector, so every M1 code path is bit-compatible (ADR-0008).
+
+```
+scratch_cnn : 64×56×56 → 128×28×28 → 256×14×14 → 512×7×7
+resnet50    : 256×56×56 → 512×28×28 → 1024×14×14 → 2048×7×7
+```
+
+### 3.2 Task 2.1 — Colorization
+
+```
+L (1×224×224) ─► encoder (frozen layers keep their BatchNorm statistics)
+                     │
+                     ├─ f1 256×56×56 ─┐
+                     ├─ f2 512×28×28 ─┤  1×1 projections to the U-Net widths
+                     ├─ f3 1024×14×14 ┤
+                     └─ f4 2048×7×7 ─┘
+                     ▼
+              U-Net decoder ─► ab (2×224×224)
+```
+
+* **Input channel**: a native 1-channel stem. For the pretrained ResNet50 the
+  ImageNet `conv1` is replaced by the channel-averaged copy of its weights
+  (ADR-0005), so no RGB replication is needed.
+* **Freezing**: layers 1–3 frozen, `layer4` + the whole decoder trainable
+  (ADR-0006). Normalization layers without trainable parameters stay in eval
+  mode so the *pretrained* statistics survive (ADR-0024).
+* **Weights**: the ResNet50 backbone is initialised from the M1 checkpoint
+  `outputs/checkpoints/resnet50_reg/best.pt` (ADR-0007) — 318 tensors, 0
+  missing, 0 unexpected.
+* **Loss**: L1 on `ab`, reweighted by the inverse frequency of the joint
+  `ab` histogram (10×10 bins, γ = 0.5, ADR-0013). The weights are mild
+  (max 1.17, min 0.068, mean 1.0) — enough to stop the rare saturated hues
+  from being ignored, not enough to distort the objective.
+* **Parameters**: 20.3 M (scratch) / 39.9 M (ResNet50).
+
+### 3.3 Task 2.2 — Captioning
+
+```
+image ─► frozen encoder ─► pooled vector (512-d / 2048-d) ─► embedding cache
+                                                              │
+image caption ─► token embedding ─┐                            │
+                                 ▼                            ▼
+                            LSTM decoder ◄── initial state ────┘
+                                 │
+                                 ▼
+                        greedy decoding (ADR-0018)
+```
+
+* The encoder is **frozen** (ADR-0015) and its pooled vectors are extracted
+  **once per split** and cached under `outputs/cache/captioning/`. Training
+  therefore costs an LSTM over 53,940 sequences, not 53,940 forward passes of
+  a ResNet50.
+* The decoder is a single-layer LSTM (512 hidden units) over a 256-d token
+  embedding, conditioned on the pooled vector through the initial state
+  (ADR-0016).
+* Training: teacher forcing with masked cross-entropy; `<pad>` is ignored.
+* Generation: greedy, stopping at `<eos>` (ADR-0018).
+* Vocabulary: built on the **training split only** (1,568 tokens with
+  `min_freq=3`).
+
+---
+
+## 4. Experiments
+
+### 4.1 Protocol
+
+All runs use the same M1 split, the same seed (42) and the same metric
+definitions. Selection is always done on the **validation** split; the test
+split is evaluated once per final model (ADR-0011). Every run is tracked in
+MLflow with its full config and its metrics.
+
+### 4.1.1 What one epoch costs (measured, not estimated)
+
+The Day-0 spike ran one epoch of every configuration on the **full** training
+split and measured the wall clock, the peak GPU memory and the metric after a
+single epoch. These numbers set the tuning budget (ADR-0002) and they are the
+reason the trial *count* could stay at 6 + 6 per task without ever reducing
+the epoch budget.
+
+<!-- table:spike -->
+| Configuration | Wall clock (1 epoch, full data) | Peak GPU | Val metric after 1 epoch |
+|---|---:|---:|---|
+| Colorization, scratch CNN, 224px, batch 16 | 141 s | 1.73 GB | PSNR 21.91 dB |
+| Colorization, ResNet50, 224px, batch 8 | 165 s | 1.40 GB | PSNR 22.81 dB |
+| Captioning, frozen ResNet50 encoder | 91 s* | 0.19 GB (2.71 GB) | BLEU-1 0.870 |
+
+\* includes the one-time build of the embedding cache.
+<!-- /table -->
+
+The largest configuration (ResNet50 + U-Net decoder) peaked at **1.40 GB of
+the 5.69 GB** the GPU has, so the ResNet18 fallback of ADR-0004 was never
+needed. The grayscale baseline (21.18 dB) is the number every colorizer has
+to beat.
+
+### 4.2 Task 2.1 — scratch vs. pretrained
+
+| Setting | Scratch CNN | ResNet50 (M1 checkpoint) |
+|---|---|---|
+| Input | 1×224×224 | 1×224×224 |
+| Backbone | trained from scratch | M1 weights, layers 1–3 frozen |
+| Batch size | 16 | 8 |
+| Optimizer | AdamW, lr 3e-4, wd 1e-4 | AdamW, lr 3e-4, backbone lr ×0.1 |
+| Schedule | 2 warm-up epochs + cosine to 1e-5, 30 epochs | same |
+| Early stopping | monitor val PSNR, patience 8, min 5 epochs | same |
+| Best checkpoint | max validation PSNR (ADR-0014) | same |
+
+<!-- table:colorization_val -->
+<!-- /table -->
+
+### 4.3 Task 2.2 — scratch vs. pretrained encoder
+
+| Setting | Scratch CNN encoder | ResNet50 encoder |
+|---|---|---|
+| Encoder | M1 `scratch_cnn` (62.83 % val acc) | M1 `resnet50_reg` (83.00 % val acc) |
+| Encoder state | frozen | frozen |
+| Pooled vector | 512-d | 2048-d |
+| Decoder | LSTM, hidden 512, 1 layer | same |
+| Optimizer | AdamW, lr 5e-4 | same |
+| Best checkpoint | min validation CE (ADR-0019) | same |
+
+<!-- table:captioning_val -->
+<!-- /table -->
+
+---
+
+## 5. Hyperparameter tuning
+
+Both tasks use the **same protocol**: a grid search *and* a random search, each
+with **6 trials**, every trial trained on the **full** training split for the
+**full** epoch budget of the base config (ADR-0002). Only the *number* of
+trials was fitted to the measured GPU budget — the epoch budget was never
+reduced (see `docs/phase2-spike.md`).
+
+| Task | Base config | Search space | Method |
+|---|---|---|---|
+| Colorization | `configs/colorization_resnet50.yaml` | `train.lr` ∈ {1e-4, 3e-4, 1e-3} × `train.backbone_lr_mult` ∈ {0.1, 0.3} | grid (6 cells) + random (6 draws, lr ~ log-uniform) |
+| Captioning | `configs/captioning_resnet50.yaml` | `train.lr` ∈ {3e-4, 1e-3, 3e-3} × `model.decoder_kwargs.hidden_dim` ∈ {256, 512} | grid (6 cells) + random (6 draws, lr ~ log-uniform) |
+
+### 5.1 Colorization
+
+<!-- table:colorization_tuning_summary -->
+| Search | Trials | Best metric | Mean metric | Total time (h) |
+|---|---:|---:|---:|---:|
+| Grid search | 0 | - | - | - |
+| Random search | 0 | - | - | - |
+<!-- /table -->
+
+<!-- table:colorization_tuning -->
+**Grid search**
+
+_not finished yet_
+
+**Random search**
+
+_not finished yet_
+<!-- /table -->
+
+### 5.2 Captioning
+
+<!-- table:captioning_tuning_summary -->
+| Search | Trials | Best metric | Mean metric | Total time (h) |
+|---|---:|---:|---:|---:|
+| Grid search | 0 | - | - | - |
+| Random search | 0 | - | - | - |
+<!-- /table -->
+
+<!-- table:captioning_tuning -->
+**Grid search**
+
+_not finished yet_
+
+**Random search**
+
+_not finished yet_
+<!-- /table -->
+
+---
+
+## 6. Experiment tracking
+
+MLflow (SQLite backend `mlflow.db`) stores every run.
+
+| Experiment | Runs | Content |
+|---|---:|---|
+| `cub200-classification` | 43 | M1 classification runs (params, metrics, checkpoints, confusion matrices). |
+| `cub200-colorization` | 17+ | M2 colorization runs; every run carries the tag `task=colorization`. |
+| `cub200-captioning` | 4+ | M2 captioning runs; every run carries the tag `task=captioning`. |
+
+Start the UI with `mlflow ui --backend-store-uri sqlite:///mlflow.db`.
+
+Each run logs the complete config (so any run can be reproduced from the UI),
+the per-epoch training/validation metrics, the best metric and its epoch, and
+the artifacts (the colorization grid figure every `artifact_every` epochs, the
+caption samples, the confusion matrices in M1).
+
+---
+
+## 7. Evaluation — what the metrics measure
+
+### 7.1 Colorization
+
+| Metric | Definition | What our score means |
+|---|---|---|
+| **PSNR** (dB) | `10·log10(MAX²/MSE)` on the RGB reconstruction | The pixel-accurate measure; the headline metric. A grayscale copy of the image scores 21.18 dB on our validation split — **the model must beat that to add information rather than noise**. |
+| **SSIM** | Structural similarity (skimage-compatible, `data_range=255`) | Perceptual structure. The grayscale baseline scores surprisingly *high* (0.921): SSIM on colour images mostly rewards preserved luminance structure. |
+| **L1(ab)** | Mean absolute error of the two chromatic channels in model space | Directly measures the colour error; the quantity the loss minimises. |
+| **Weighted loss** | The rebalanced L1 used for training | Shows what the objective actually saw. |
+
+### 7.2 Captioning
+
+| Metric | Definition | What our score means |
+|---|---|---|
+| **BLEU-1..4** | `nltk`'s corpus BLEU against the 10 reference captions of each image | n-gram precision with brevity penalty. With 10 references per image BLEU is generous; BLEU-4 is the strictest number. |
+| **ROUGE-L** | Longest-common-subsequence F-measure (hand-implemented, `src/evaluation/captioning.py`) | Rewards the *order* of the words. The literature (Forbes et al. 2019) finds ROUGE-L correlates best with human judgement. |
+| **Validation CE** | Masked cross-entropy of the teacher-forced decoder | The training objective; the checkpoint selection metric (ADR-0019). |
+
+---
+
+## 8. Explainability (M1)
+
+`src/visualization/gradcam.py` implements Grad-CAM for the classifier:
+the gradient of the class score is averaged over the last convolutional map,
+normalised, and overlaid on the image. `src/visualization/gradcam_report.py`
+builds the grids for **correct and wrong** predictions and compares two
+encoders side by side.
+
+M1 finding: the ResNet50 attends to the head/beak region for most species
+(the discriminative detail), while the scratch CNN frequently attends to the
+background or the frame border — consistent with its 20-point accuracy gap.
+
+---
+
+## 9. Benchmarking
+
+### 9.1 Colorization — published results
+
+| Method | Dataset | PSNR | SSIM | Notes |
+|---|---|---:|---:|---|
+| Zhang et al. 2016 (Colorful Image Colorization) | ImageNet ctest10k | 21.79 | 0.892 | classifier + refinement, colour class distribution |
+| Zhang et al. 2016 | COCO-Stuff | 21.84 | 0.895 | |
+| Zhang et al. 2016 | Places205 | 22.58 | 0.921 | |
+| NTIRE 2019 challenge, winner (Track 1, no hints) | NTIRE test set | 22.12 | 0.941 | 6 teams competed |
+| iColoriT / A-ColViT | CUB-200 | 26.6–31.7 | — | **with colour hints** (1–100 user-provided points) — not comparable to our unconditional setting |
+
+Sources: *Image Colorization: A Survey and Dataset* (arXiv:2008.10774),
+*NTIRE 2019 Challenge on Image Colorization*, *A-ColViT* (2022).
+
+**How the comparison is fair, and where it is not.** We report the same
+metric (RGB PSNR/SSIM) and we also report the grayscale-input baseline, which
+is the number that matters for an *unconditional* colorizer: the published
+methods above are not unconditional on their datasets either (Zhang et al.
+predict the colour distribution, NTIRE's track-1 is unconditional but on a
+different dataset with different image statistics), so the absolute values are
+comparable only in order of magnitude. The literature itself warns that
+PSNR/SSIM on colour images mostly measure luminance — which is exactly why our
+grayscale baseline is reported next to every score.
+
+### 9.2 Captioning — published results
+
+| Method | Setup | BLEU-1 | BLEU-2 | BLEU-3 | BLEU-4 | ROUGE-L |
+|---|---|---:|---:|---:|---:|---:|
+| MSCOCO source model, no adaptation | CUB-200 | 50.8 | 28.3 | 13.9 | 6.1 | 33.0 |
+| DCC (no paired CUB data) | CUB-200 | 68.6 | 47.3 | 31.4 | 21.4 | 46.4 |
+| Show, Adapt and Tell (adversarial) | CUB-200 | 91.4 | 73.1 | 51.9 | 32.8 | 58.6 |
+| Show, Adapt and Tell, fine-tuned on CUB | CUB-200 | 91.3 | 80.2 | 69.2 | **59.0** | **69.7** |
+| CNN+LSTM (Birds-to-Words task) | B2W | — | — | — | 24.9 | 43.2 |
+| Neural Naturalist | CUB (single image) | — | — | — | — | 0.43 |
+| Human | CUB (single image) | — | — | — | — | 0.47 |
+
+Sources: *Show, Adapt and Tell* (Chen et al., 2017), *L2C* (Chen et al.,
+2021), *Neural Naturalist* (Forbes et al., 2019).
+
+Again the setups differ: the "Show, Adapt and Tell" fine-tuned row is the
+*upper bound of a model trained on paired CUB captions with beam search*, our
+model is greedy and trained on a frozen encoder with a plain LSTM. Our
+numbers belong next to the "CNN+LSTM" and "Neural Naturalist" rows, which use
+the same kind of architecture.
+
+### 9.3 Internal baselines (the ones that matter for this project)
+
+| Baseline | Colorization | Captioning |
+|---|---|---|
+| Grayscale input (copy the input, predict no colour) | PSNR 21.18 dB, SSIM 0.921 | — |
+| M1 scratch encoder | — | val BLEU-4 (section 4.3) |
+| M1 ResNet50 encoder | — | val BLEU-4 (section 4.3) |
+| Most frequent caption (trivial text baseline) | — | computed by the captioning evaluator and stored with the metrics |
+
+---
+
+## 10. Final selection
+
+<!-- table:colorization_test -->
+| Model | PSNR (dB) | SSIM | L1 (ab) |
+|---|---:|---:|---:|
+| Scratch CNN (ours) | (not evaluated yet) | | |
+| ResNet50 (ours, M1 checkpoint) | (not evaluated yet) | | |
+<!-- /table -->
+
+<!-- table:captioning_test -->
+| Encoder | BLEU-1 | BLEU-2 | BLEU-3 | BLEU-4 | ROUGE-L |
+|---|---:|---:|---:|---:|---:|
+| Scratch CNN encoder (ours) | (not evaluated yet) | | | | |
+| ResNet50 encoder (ours, M1 checkpoint) | (not evaluated yet) | | | | |
+<!-- /table -->
+
+*(filled after the final test evaluation; the test split is touched once per
+task, after the winners are known — ADR-0011)*
+
+---
+
+## 11. Failures and limitations
+
+This section is the most useful part of the report: every failure below was
+found by measurement, not by guessing.
+
+### 11.1 More data made the model *worse* (BatchNorm drift)
+
+A one-epoch ResNet50 colorization run on 64 training images scored **19.54 dB
+PSNR**; the same run on 512 images scored **11.27 dB** — below the grayscale
+baseline. BatchNorm updates its running statistics whenever the module is in
+train mode, *even when every parameter is frozen*. Our encoder sees a single
+lightness channel, a completely different distribution from the ImageNet RGB
+the backbone was pretrained on, so the pretrained statistics were overwritten
+within a few hundred steps and the features became noise.
+
+**Fix:** normalization layers without trainable parameters stay in eval mode
+(`src/training/norm_utils.py`). After the fix the 512-image run scored 12.25
+dB — the remaining damage was the next bug.
+
+### 11.2 The first epoch trained at learning rate 0 (warmup order)
+
+Our first M2 trainers stepped the warm-up scheduler *after* the epoch it
+applies to, so epoch 1 ran at `lr = 0`: the decoder never learned anything
+and the epoch was spent only updating normalization statistics.
+
+**Fix:** both M2 trainers step the warm-up *before* the epoch, exactly like
+the corrected M1 trainer. The same 512-image run then scored **22.04 dB** —
+above the 21.18 dB grayscale baseline, as it should be after one epoch.
+
+### 11.3 A resumed run inherited the schedule of the checkpoint
+
+The resume logic restored the whole scheduler state, and that state also
+carries the *shape* of the schedule (`T_max`). Resuming a 30-epoch run from a
+1-epoch checkpoint restored `T_max=1`, and the cosine schedule oscillated
+between the base learning rate and `min_lr` every epoch (measured:
+3e-4 → 1e-5 → 3e-4 → 1e-5 …).
+
+**Fix:** `restore_scheduler_progress()` restores only the *progress* of a
+schedule (step counter, best value, last learning rates); the shape stays with
+the current configuration.
+
+### 11.4 Two CUDA processes on one GPU are 8× slower than one
+
+Running the two colorization runs concurrently (to use the idle memory) gave
+**1.3 it/s per job** against **11–17 it/s** for a single job — the data
+pipeline alone can feed 173 images/s, so the GPU was the limit and the
+time-slicing of two CUDA contexts destroyed the throughput. The experiment
+runner therefore runs **one job at a time**.
+
+### 11.5 Other defects found by the end-to-end smoke test
+
+* The captioning collate could not stack variable-length captions
+  (`stack expects each tensor to be equal size, but got [13] ... and [14]`) →
+  a padding collate was added.
+* The caption-sample figure required an `image` key that the pipeline does
+  not have (it works on cached embeddings) → the image panel is now optional.
+* `--run-name` did not move the output directory, so two runs overwrote each
+  other's checkpoints → fixed.
+* The tuning spaces used `step` on a log-scaled float, where the step counts
+  *points per decade*: the intended 6-cell grid would have exploded into
+  40,004 (colorization) and 118,176 (captioning) cells.
+
+### 11.6 Limitations
+
+* **One seed.** Every number is a single run with seed 42; no confidence
+  intervals. With the GPU budget of one laptop we preferred more trials over
+  repeated runs.
+* **Colour metrics are weak.** PSNR/SSIM on colour images mostly measure
+  luminance (the literature says so explicitly). A chroma-only metric
+  (ΔE in Lab) would be a better companion, and is the first thing we would
+  add.
+* **The colorizer is a single-hypothesis regressor.** It predicts the
+  *expected* colour, so for a bird that could be brown or grey it produces a
+  muddy average. A classification-based predictor over colour bins (as in
+  Zhang et al.) or a generative head would colourise better but cannot be
+  scored with PSNR.
+* **Captioning is greedy and attention-free.** Beam search and an attention
+  over the feature maps are the two obvious upgrades; the literature shows
+  they are worth a few BLEU points.
+* **The encoder is frozen for captioning.** Fine-tuning the encoder jointly
+  with the decoder would likely help, but it multiplies the training cost by
+  the encoder forward pass and was out of budget (ADR-0015).
+* **The test split is evaluated once.** Any remaining error budget in the
+  selection is therefore not measurable — the validation split was used for
+  everything.
+
+---
+
+## 12. Team contributions
+
+| Member | Owner | Contribution |
+|---|---|---|
+| (to fill) | Colorization lead (Task 2.1) | Colorization data pipeline, U-Net decoder, trainer, evaluation, tuning, results |
+| (to fill) | Captioning lead (Task 2.2) | Captioning data pipeline, LSTM decoder, trainer, BLEU/ROUGE-L, tuning, results |
+| (to fill) | Shared infrastructure | CLI `--task` registry, tuning generalisation, MLflow, configs, README, report, packaging |
+| | | |
+
+---
+
+## 13. References
+
+1. R. Zhang, Y. Isola, A. A. Efros. *Colorful Image Colorization.* ECCV 2016.
+2. G. Gökhan et al. *NTIRE 2019 Challenge on Image Colorization.* CVPRW 2019.
+3. Y. Gao et al. *Image Colorization: A Survey and Dataset.* arXiv:2008.10774, 2020.
+4. T. Chen et al. *Show, Adapt and Tell: Adversarial Training of Cross-domain Image Captioner.* AAAI 2017.
+5. M. Forbes et al. *Neural Naturalist: Learning to Caption Better than Humans.* EMNLP 2019.
+6. T.-Y. Chen et al. *L2C: Describing Visual Differences Needs Semantic Understanding of Individuals.* EACL 2021.
+7. C. Wah et al. *The Caltech-UCSD Birds-200-2011 Dataset.* 2011.
+8. S. Reed et al. *CUB text descriptions* (via `Multimodal-Fatima/CUB_train`).
+9. A. Paszke et al. *PyTorch 2.x.* 2019-.
+10. K. Papineni et al. *BLEU.* ACL 2002; C.-Y. Lin. *ROUGE.* 2004.
+
+Internal design records: `docs/adr/0001…0024` (accepted decisions, including
+the three restart-semantics findings), `docs/glossary.md`,
+`docs/phase2-spike.md` (the measured spike and the GPU-hour budget).

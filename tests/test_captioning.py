@@ -88,6 +88,28 @@ def test_image_dataset_yields_one_sample_per_image():
     assert embedding.shape == (8,)
 
 
+def test_trivial_baseline_is_the_most_frequent_training_caption():
+    """The "most frequent caption" baseline anchors the BLEU numbers."""
+    from src.evaluation.captioning import (
+        evaluate_trivial_baseline,
+        most_frequent_caption,
+    )
+
+    train_references = [
+        ["a brown bird", "a small bird"],
+        ["a brown bird", "a red bird"],
+        ["a brown bird"],
+    ]
+    baseline = most_frequent_caption(train_references)
+    assert baseline == "a brown bird"
+
+    references = [["a brown bird with a red head", "a brown bird"], ["a blue bird"]]
+    scores = evaluate_trivial_baseline(references, baseline)
+    assert 0.0 <= scores["bleu4"] <= 1.0
+    assert scores["rouge_l"] > 0.0
+    assert scores["n_samples"] == 2.0
+
+
 def test_caption_collate_pads_to_the_batch_maximum():
     """Captions have different lengths; the collate must pad them."""
     from src.data.captioning import caption_collate

@@ -1,0 +1,44 @@
+{
+  "classes": {
+    "classes": 200,
+    "min": 29,
+    "max": 30,
+    "mean": 29.97
+  },
+  "images": {
+    "width": [
+      121,
+      467,
+      500
+    ],
+    "height": [
+      120,
+      386,
+      500
+    ],
+    "modes": {
+      "RGB": 5990,
+      "L": 4
+    }
+  },
+  "corrupt": {
+    "train": [],
+    "test": []
+  },
+  "duplicates_in_train": 1,
+  "train_test_overlap": 0,
+  "captions": {
+    "images_without_10_captions": 0,
+    "captions_removed_as_duplicate_or_empty": 640,
+    "length_min_mean_max": [
+      1,
+      15.316947723440135,
+      66
+    ],
+    "vocab_raw": 6690,
+    "vocab_cleaned": 3592,
+    "words_seen_once": 1471,
+    "typos_fixed": 469
+  },
+  "vocab_size_min_freq_3": 1568
+}

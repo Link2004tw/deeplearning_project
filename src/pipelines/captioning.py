@@ -14,7 +14,12 @@ from PIL import Image
 
 from src.data.captioning import build_captioning_dataloaders
 from src.data.transform import get_test_transform
-from src.evaluation.captioning import _decode_ids, evaluate_captioning
+from src.evaluation.captioning import (
+    _decode_ids,
+    evaluate_captioning,
+    evaluate_trivial_baseline,
+    most_frequent_caption,
+)
 from src.models.captioning import build_captioning_model
 from src.training.caption_trainer import CaptionTrainer
 from src.training.tracking import build_tracker_from_config
@@ -117,6 +122,14 @@ def train(
         max_len=meta["max_len"],
     )
 
+    # Trivial baseline ("most frequent training caption") next to the model.
+    baseline_caption = most_frequent_caption(meta.get("train_references", []))
+    if baseline_caption:
+        baseline = evaluate_trivial_baseline(meta["references"]["val"], baseline_caption)
+        for key, value in baseline.items():
+            if key != "n_samples":
+                metrics[f"baseline_{key}"] = value
+
     run_name = cfg.get("run_name", train_cfg.get("run_name", "caption_run"))
     metrics_path = _save_json(
         {"split": "val", "run_name": run_name, "metrics": metrics},
@@ -137,6 +150,12 @@ def train(
         f"Validation BLEU-1: {metrics['bleu1']:.4f} | BLEU-4: {metrics['bleu4']:.4f} "
         f"| ROUGE-L: {metrics['rouge_l']:.4f}"
     )
+    if "baseline_bleu4" in metrics:
+        print(
+            f"Trivial baseline (most frequent caption): "
+            f"BLEU-4 {metrics['baseline_bleu4']:.4f} | "
+            f"ROUGE-L {metrics['baseline_rouge_l']:.4f}"
+        )
     print(f"Metrics: {metrics_path}")
 
     return {
@@ -199,6 +218,17 @@ def evaluate(
         device=dev,
         max_len=meta["max_len"],
     )
+
+    # The trivial baseline ("most frequent training caption") anchors the BLEU
+    # numbers: a model that does not beat it has not learned to look at the
+    # image.
+    baseline_caption = most_frequent_caption(meta.get("train_references", []))
+    if baseline_caption:
+        baseline = evaluate_trivial_baseline(references, baseline_caption)
+        for key, value in baseline.items():
+            if key != "n_samples":
+                metrics[f"baseline_{key}"] = value
+        metrics["baseline_caption"] = baseline_caption
 
     run_name = cfg.get("run_name", (cfg.get("train", {}) or {}).get("run_name", "caption_run"))
     metrics_path = _save_json(
