@@ -28,6 +28,7 @@ from src.evaluation.colorization import (
 from src.models import build_colorization_model
 from src.training.colorization_trainer import ColorizationTrainer
 from src.training.tracking import build_tracker_from_config
+from src.utils.checkpoint_config import merge_checkpoint_config
 from src.utils.seed import seed_everything
 from src.visualization.colorization import plot_colorization_grid
 from src.visualization.plots import plot_task_curves
@@ -203,6 +204,10 @@ def evaluate(
 ) -> Dict[str, Any]:
     """Evaluate a trained colorization checkpoint on a split."""
     dev = _device(device)
+    # The checkpoint knows the model it was trained with (a tuning trial can
+    # change the backbone); the stored config wins over the command-line one.
+    state = torch.load(checkpoint, map_location=dev, weights_only=False)
+    cfg = merge_checkpoint_config(cfg, state.get("config"))
     data_cfg = dict(cfg.get("data", {}) or {})
     train_loader, val_loader, test_loader, meta = build_colorization_dataloaders(data_cfg)
     loaders = {"val": val_loader, "test": test_loader, "train": train_loader}
@@ -211,7 +216,6 @@ def evaluate(
     loader = loaders[split]
 
     model = _model_from_config(cfg, verbose=False).to(dev)
-    state = torch.load(checkpoint, map_location=dev, weights_only=False)
     model.load_state_dict(state["model_state_dict"])
 
     metrics = evaluate_colorization(

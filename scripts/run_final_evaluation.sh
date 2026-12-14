@@ -5,6 +5,11 @@
 # (ADR-0011). The script evaluates the two winning checkpoints and writes the
 # metrics JSON + the comparison figures.
 #
+# The checkpoint carries the configuration it was trained with, so the config
+# file that is passed here only has to exist - the model is always rebuilt the
+# way the winner was trained (a tuning trial can change the backbone or the
+# decoder width).
+#
 # Usage:
 #   bash scripts/run_final_evaluation.sh \
 #       --colorization outputs/checkpoints/colorize_resnet50/best.pt \
@@ -56,6 +61,20 @@ $PY -m src.cli evaluate --task captioning \
     --config configs/captioning_resnet50.yaml \
     --checkpoint "$CAPTIONING_CHECKPOINT" \
     --split test
+
+# The metrics of the winners also get a canonical name, so the report tables
+# do not depend on which run won.
+copy_if_present() {
+  if [ -f "$1" ]; then
+    cp "$1" "$2"
+    echo "  $1 -> $2"
+  fi
+}
+
+COLORIZATION_METRICS="outputs/metrics/$(basename "$(dirname "$COLORIZATION_CHECKPOINT")")_test.json"
+CAPTIONING_METRICS="outputs/metrics/$(basename "$(dirname "$CAPTIONING_CHECKPOINT")")_test.json"
+copy_if_present "$COLORIZATION_METRICS" "outputs/metrics/final_colorization_test.json"
+copy_if_present "$CAPTIONING_METRICS" "outputs/metrics/final_captioning_test.json"
 
 echo
 echo "=== Report tables ==="

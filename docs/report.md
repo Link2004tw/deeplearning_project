@@ -53,7 +53,7 @@ a class label?**
 | Encoder | BLEU-1 | BLEU-2 | BLEU-3 | BLEU-4 | ROUGE-L |
 |---|---:|---:|---:|---:|---:|
 | Scratch CNN encoder (ours) | 0.885 | 0.744 | 0.603 | 0.477 | 0.591 |
-| ResNet50 encoder (ours, M1 checkpoint) | 0.870 | 0.729 | 0.597 | 0.480 | 0.588 |
+| ResNet50 encoder (ours, M1 checkpoint) | 0.923 | 0.777 | 0.681 | 0.564 | 0.712 |
 | *Trivial baseline (most frequent caption)* | *0.873* | *0.767* | *0.666* | *0.565* | *0.692* |
 <!-- /table -->
 
@@ -329,7 +329,7 @@ reduced (see `docs/phase2-spike.md`).
 <!-- table:colorization_tuning_summary -->
 | Search | Trials | Best metric | Mean metric | Total time (h) |
 |---|---:|---:|---:|---:|
-| Grid search | 1 | 23.196 | 23.196 | 0.51 |
+| Grid search | 3 | 23.196 | 23.075 | 1.80 |
 | Random search | 0 | - | - | - |
 <!-- /table -->
 
@@ -339,6 +339,8 @@ reduced (see `docs/phase2-spike.md`).
 | Trial | Parameters | PSNR | BLEU-1 | Time (min) |
 |---:|---|---:|---:|---:|
 | 0 | train.backbone_lr_mult=0.1, train.lr=0.0001 | 23.196 | - | 30.5 |
+| 1 | train.backbone_lr_mult=0.3, train.lr=0.0001 | 23.093 | - | 40.4 |
+| 2 | train.backbone_lr_mult=0.1, train.lr=0.0003 | 22.935 | - | 36.8 |
 
 **Random search**
 
@@ -583,16 +585,13 @@ and a model that does not beat it has not learned to look at the image.
 <!-- table:colorization_test -->
 | Model | PSNR (dB) | SSIM | L1 (ab) |
 |---|---:|---:|---:|
-| Scratch CNN (ours) | (not evaluated yet) | | |
-| ResNet50 (ours, M1 checkpoint) | (not evaluated yet) | | |
+| (the final test evaluation has not run yet) | | | |
 <!-- /table -->
 
 <!-- table:captioning_test -->
 | Encoder | BLEU-1 | BLEU-2 | BLEU-3 | BLEU-4 | ROUGE-L |
 |---|---:|---:|---:|---:|---:|
-| Scratch CNN encoder (ours) | (not evaluated yet) | | | | |
-| ResNet50 encoder (ours, M1 checkpoint) | (not evaluated yet) | | | | |
-| *Trivial baseline (most frequent caption)* | *0.873* | *0.767* | *0.666* | *0.565* | *0.692* |
+| (the final test evaluation has not run yet) | | | | | |
 <!-- /table -->
 
 *(filled after the final test evaluation; the test split is touched once per
