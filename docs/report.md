@@ -325,7 +325,7 @@ MLflow (SQLite backend `mlflow.db`) stores every run.
 
 | Experiment | Runs | Content |
 |---|---:|---|
-| `cub200-classification` | 43 | M1 classification runs (params, metrics, checkpoints, confusion matrices). |
+| `cub200-classification` | 43 | M1 classification runs (params, metrics, checkpoints, confusion matrices). Every run carries the tag `task=classification` (backfilled with `scripts/backfill_mlflow_task_tags.py` — the M1 runs predate the tag). |
 | `cub200-colorization` | 17+ | M2 colorization runs; every run carries the tag `task=colorization`. |
 | `cub200-captioning` | 4+ | M2 captioning runs; every run carries the tag `task=captioning`. |
 
@@ -358,8 +358,8 @@ caption samples, the confusion matrices in M1).
 | **Validation CE** | Masked cross-entropy of the teacher-forced decoder | The training objective; it drives the **early stopping** (it is smooth) and is logged every epoch. |
 | **Generated length / brevity penalty** | Mean number of generated tokens, mean reference length, and the BLEU brevity penalty `exp(1 − ref_len/hyp_len)` | Corpus BLEU multiplies every n-gram precision by this penalty, so a decoder that stops early loses a large part of its score. These numbers are reported with every BLEU so that the score can be read. |
 
-**The selection metric and the reported metric do not coincide.** The
-cross-entropy and the BLEU-4 of the *same* run disagree by up to 0.12:
+**Two roles, two metrics.** The cross-entropy and the BLEU-4 of the *same*
+run disagree by up to 0.12:
 
 | epoch | val CE (lower is better) | BLEU-4 |
 |---:|---:|---:|
@@ -400,7 +400,7 @@ pass costs 1.1 s (greedy) versus 1.4 s (beam 5): the change is free.
 baseline reaches BLEU-4 0.565 / ROUGE-L 0.692 on the same validation split:
 with ten references per image, a generic sentence matches *something* in most
 reference sets. A captioning model on this dataset is only meaningful if it
-beats that baseline — see section 11.7.
+beats that baseline — see section 11.6.
 
 ---
 
@@ -593,8 +593,19 @@ runner therefore runs **one job at a time**.
 * The tuning spaces used `step` on a log-scaled float, where the step counts
   *points per decade*: the intended 6-cell grid would have exploded into
   40,004 (colorization) and 118,176 (captioning) cells.
+* `apply_params` wrote the dotted key `model.decoder_kwargs.hidden_dim` as a
+  *flat* key, so the hidden width never reached the model — all six captioning
+  trials would have trained the **same** network. Fixed by splitting the key
+  on the dots and merging it into the nested config; a regression test covers
+  it.
+* The searchers re-used the trials that already had a row in the trial CSV,
+  but the random search drew its sequence *after* that check, so a resumed
+  search would have drawn a different set of parameters than the first
+  attempt. The sequence is now drawn before the skip check.
+* The M1 Grad-CAM comparison figure contained only its first image: the save
+  block was indented inside the row loop (found while writing section 8).
 
-### 11.7 The trivial captioning baseline beats the cross-entropy-selected model
+### 11.6 The trivial captioning baseline beats the cross-entropy-selected model
 
 The evaluation reports a trivial baseline next to the model: the **most
 frequent caption of the training split**, used for every image. On our
@@ -642,7 +653,7 @@ most common sentence. The obvious upgrades — an attention over the feature
 maps, a reranker, and a discriminator that punishes generic captions — are
 the first things we would try with more GPU time.
 
-### 11.8 Limitations
+### 11.7 Limitations
 
 * **One seed.** Every number is a single run with seed 42; no confidence
   intervals. With the GPU budget of one laptop we preferred more trials over

@@ -116,18 +116,18 @@ python -m src.cli predict --task colorization --config configs/colorization_resn
 
 **How it works.** The Milestone 1 encoder is **frozen**; its pooled image
 vector is precomputed once per split and cached, so only the LSTM decoder is
-trained. Training uses all 10 captions per image, inference is greedy
-decoding, and the model is selected by validation cross-entropy while BLEU
-and ROUGE-L are logged every epoch.
+trained. Training uses all 10 captions per image, inference uses **beam
+search**, and the model is selected by the validation BLEU-4 while the
+cross-entropy, ROUGE-L and the length statistics are logged every epoch.
 
 | Piece | Choice |
 |---|---|
 | Visual features | frozen encoder pooled vector (512-d scratch / 2048-d ResNet50), cached |
 | Decoder | LSTM, image vector projected to the initial hidden state |
 | Captions | all 10 per image; vocabulary built from train captions only |
-| Decoding | greedy |
-| Metrics | BLEU-1..4 (nltk, multi-reference), ROUGE-L (own implementation) |
-| Best checkpoint | lowest validation cross-entropy |
+| Decoding | beam search, size 5, length normalisation `score / length` |
+| Metrics | BLEU-1..4 (nltk, multi-reference), ROUGE-L (own implementation), plus the trivial "most frequent caption" baseline and the generated-length statistics |
+| Best checkpoint | highest validation BLEU-4 (the reported metric); the cross-entropy stops the training |
 
 **Training** (the first run builds the embedding cache in `outputs/cache/captioning/`)
 
@@ -135,6 +135,12 @@ and ROUGE-L are logged every epoch.
 python -m src.cli train --task captioning --config configs/captioning_scratch.yaml
 python -m src.cli train --task captioning --config configs/captioning_resnet50.yaml
 ```
+
+Like the colorization ResNet50 config, the captioning ResNet50 config starts
+from the Milestone 1 checkpoint `outputs/checkpoints/resnet50_reg/best.pt`
+(the scratch config uses `outputs/checkpoints/scratch_cnn/best.pt`). Both
+have to exist before the captioning run - they are produced by the Milestone 1
+commands above.
 
 **Evaluation**
 
