@@ -384,15 +384,46 @@ beats that baseline — see section 11.7.
 
 ## 8. Explainability (M1)
 
-`src/visualization/gradcam.py` implements Grad-CAM for the classifier:
-the gradient of the class score is averaged over the last convolutional map,
-normalised, and overlaid on the image. `src/visualization/gradcam_report.py`
-builds the grids for **correct and wrong** predictions and compares two
-encoders side by side.
+`src/visualization/gradcam.py` implements Grad-CAM for the classifier: the
+gradient of the predicted class score is averaged over the last convolutional
+map, normalised, and overlaid on the image. `scripts/make_gradcam_report.py`
+builds the figures from the M1 checkpoints on the **validation** split:
 
-M1 finding: the ResNet50 attends to the head/beak region for most species
-(the discriminative detail), while the scratch CNN frequently attends to the
-background or the frame border — consistent with its 20-point accuracy gap.
+| Figure | Content |
+|---|---|
+| `gradcam_resnet50_reg.png` | ResNet50: the 4 most confident **correct** predictions and the 4 most confident **mistakes** |
+| `gradcam_scratch_cnn.png` | the same for the scratch CNN |
+| `gradcam_comparison.png` | both encoders on the same images, side by side |
+
+**What the heat maps show**
+
+1. **Both encoders look at the bird, not at the frame.** On the correct
+   predictions the activation covers the body (chest, flanks, the whole
+   silhouette) — the models are not classifying the background.
+2. **The ResNet50 spreads its attention, the scratch CNN concentrates it.**
+   For the correct predictions the ResNet50's activation is broad and
+   structured (Northern Flicker: the whole breast; Parasitic Jaeger: the body
+   and the wing), while the scratch CNN's is a compact blob on one small
+   region (Black-throated Blue Warbler: the shoulder; Rose-breasted
+   Grosbeak: the breast). That is what a local texture cue looks like, and
+   it is consistent with the 20-point accuracy gap.
+3. **The mistakes look at the wrong evidence.** In the wrong predictions both
+   models move to a coarse cue that the confused pair shares: the head (Red-
+   bellied Woodpecker → Northern Flicker, Ruby-throated Hummingbird →
+   Frigatebird) or the branches behind the bird (Cedar Waxwing → Bohemian
+   Waxwing, where the hot region is the branch structure). Fine-grained
+   species differ in small details — the bill shape, the wing bars, the eye
+   stripe — and a model that reacts to the head cannot see them.
+4. **The transfer advantage is visible in the comparison figure.** On the
+   Mangrove Cuckoo the scratch encoder predicts a *different cuckoo*
+   (Yellow-billed Cuckoo, 0.31) while the ResNet50 classifies it correctly
+   (Mangrove Cuckoo, 0.41): the ResNet50's activation covers head and body,
+   the scratch's sits on the breast only.
+
+*While writing this section we found a bug in the M1 comparison figure: the
+save block sat inside the row loop, so the figure contained only the first
+image. It is fixed (`src/visualization/gradcam_report.py`) and the figures
+above are regenerated.*
 
 ---
 
