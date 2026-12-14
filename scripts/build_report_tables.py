@@ -250,11 +250,44 @@ def spike_table() -> str:
 
 
 def readme_m2_table() -> str:
-    """The "Milestone 2 Results" table of the README."""
+    """The "Milestone 2 Results" table of the README.
+
+    The first rows are the final models (selected on the validation split,
+    evaluated on the test split exactly once); the rows below them are the
+    backbone comparison runs.
+    """
     lines = [
         "| Task | Model | Metric | Value | Baseline |",
         "|---|---|---|---:|---|",
     ]
+
+    # The final models: the winners of the validation-based selection and
+    # their test numbers.
+    for task, metric, unit, label in [
+        ("colorization", "psnr", " dB", "Colorization (**final**, test)"),
+        ("captioning", "bleu4", "", "Captioning (**final**, test)"),
+    ]:
+        m = load_metrics(f"final_{task}_test")
+        if not m or metric not in m:
+            lines.append(f"| {label} | — | {metric} | — | — |")
+            continue
+        if metric == "psnr":
+            baseline = (
+                f"grayscale input: {float(m['grayscale_baseline_psnr']):.2f} dB"
+                if "grayscale_baseline_psnr" in m
+                else "—"
+            )
+        else:
+            baseline = (
+                f"trivial baseline: {float(m['baseline_bleu4']):.3f} BLEU-4"
+                if "baseline_bleu4" in m
+                else "—"
+            )
+        lines.append(
+            f"| {label} | {task} winner | {metric} | "
+            f"{float(m[metric]):.4f}{unit} | {baseline} |"
+        )
+
     for label, run, metric, unit in [
         ("Colorization (validation)", "colorize_scratch", "psnr", " dB"),
         ("Colorization (validation)", "colorize_resnet50", "psnr", " dB"),

@@ -195,6 +195,8 @@ already finished, so it can be started again after a crash.
 <!-- table:readme_m2 -->
 | Task | Model | Metric | Value | Baseline |
 |---|---|---|---:|---|
+| Colorization (**final**, test) | colorization winner | psnr | 23.1605 dB | grayscale input: 21.23 dB |
+| Captioning (**final**, test) | captioning winner | bleu4 | 0.6540 | trivial baseline: 0.576 BLEU-4 |
 | Colorization (validation) | colorize_scratch | psnr | 23.2279 dB | grayscale input: 21.18 dB |
 | Colorization (validation) | colorize_resnet50 | psnr | 22.9425 dB | grayscale input: 21.18 dB |
 | Captioning (validation) | caption_scratch | bleu4 | 0.5947 | trivial baseline: 0.565 BLEU-4 |
@@ -205,6 +207,22 @@ already finished, so it can be started again after a crash.
 `scripts/build_report_tables.py`, like the tables in
 [`docs/report.md`](docs/report.md); every row is reproduced by the commands in
 this file.)*
+
+**The final models** (selected on the validation split only, then evaluated on
+the test split exactly once — ADR-0011):
+
+| Task | Winner | Configuration |
+|---|---|---|
+| Colorization | `outputs/checkpoints/colorize_resnet50_random_t4/best.pt` | U-Net on the M1 ResNet50, lr 5.8e-4, backbone lr ×0.3 (the random search) |
+| Captioning | `outputs/checkpoints/caption_resnet50_grid_t1/best.pt` | frozen M1 ResNet50 encoder + LSTM (512 hidden units), lr 3e-4 (the grid search) |
+
+Both winners were chosen from 14 candidates per task (two backbone runs plus
+twelve tuning trials) by their validation metric; the selection is scripted
+(`scripts/select_final_models.py`), so the table above and the evaluated
+checkpoint cannot disagree. Section 10 of the report also reports **how
+large the noise of the metric is** — for the colorization the gap between the
+winner and the simplest model is smaller than the fluctuation inside a single
+run, for the captioning the decoder width is a real effect.
 
 The full report — including the literature comparison, the failure analysis
 and the final model selection — is in [`docs/report.md`](docs/report.md).
