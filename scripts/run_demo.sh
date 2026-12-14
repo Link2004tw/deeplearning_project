@@ -25,15 +25,38 @@ banner() {
   echo "=============================================================="
 }
 
+# The demo shows the *selected* models when the selection has already been
+# made (outputs/metrics/final_selection.json); otherwise the backbone runs.
+select_checkpoint() {
+  # select_checkpoint <task> <fallback>
+  local task="$1" fallback="$2" checkpoint=""
+  if [ -f outputs/metrics/final_selection.json ]; then
+    checkpoint=$(PYTHONPATH=. $PY -c "
+import json
+data = json.load(open('outputs/metrics/final_selection.json'))
+print(data.get('$task', {}).get('checkpoint', ''))
+" 2>/dev/null || true)
+  fi
+  if [ -n "$checkpoint" ] && [ -f "$checkpoint" ]; then
+    echo "$checkpoint"
+  else
+    echo "$fallback"
+  fi
+}
+
+COLORIZATION_CHECKPOINT="$(select_checkpoint colorization outputs/checkpoints/colorize_resnet50/best.pt)"
+CAPTIONING_CHECKPOINT="$(select_checkpoint captioning outputs/checkpoints/caption_resnet50/best.pt)"
+
 banner "Task 2.1 - Colorization: training (${DEMO_EPOCHS} epochs, demo run)"
 $PY -m src.cli train --task colorization \
     --config configs/colorization_resnet50.yaml \
     --epochs "$DEMO_EPOCHS" --subset 512 --run-name demo_colorize
 
 banner "Task 2.1 - Colorization: evaluation of the full-budget model"
+echo "  checkpoint: $COLORIZATION_CHECKPOINT"
 $PY -m src.cli evaluate --task colorization \
     --config configs/colorization_resnet50.yaml \
-    --checkpoint outputs/checkpoints/colorize_resnet50/best.pt \
+    --checkpoint "$COLORIZATION_CHECKPOINT" \
     --split val
 
 banner "Task 2.2 - Captioning: training (${DEMO_EPOCHS} epochs, demo run)"
@@ -42,22 +65,23 @@ $PY -m src.cli train --task captioning \
     --epochs "$DEMO_EPOCHS" --subset 512 --run-name demo_caption
 
 banner "Task 2.2 - Captioning: evaluation of the full-budget model"
+echo "  checkpoint: $CAPTIONING_CHECKPOINT"
 $PY -m src.cli evaluate --task captioning \
     --config configs/captioning_resnet50.yaml \
-    --checkpoint outputs/checkpoints/caption_resnet50/best.pt \
+    --checkpoint "$CAPTIONING_CHECKPOINT" \
     --split val
 
 if [ -n "$IMAGE" ]; then
   banner "Task 2.1 - Colorization: prediction on $IMAGE"
   $PY -m src.cli predict --task colorization \
       --config configs/colorization_resnet50.yaml \
-      --checkpoint outputs/checkpoints/colorize_resnet50/best.pt \
+      --checkpoint "$COLORIZATION_CHECKPOINT" \
       --image "$IMAGE"
 
   banner "Task 2.2 - Captioning: prediction on $IMAGE"
   $PY -m src.cli predict --task captioning \
       --config configs/captioning_resnet50.yaml \
-      --checkpoint outputs/checkpoints/caption_resnet50/best.pt \
+      --checkpoint "$CAPTIONING_CHECKPOINT" \
       --image "$IMAGE"
 fi
 
