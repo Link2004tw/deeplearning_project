@@ -117,6 +117,7 @@ def train(
         vocab=meta["vocab"],
         image_loader=meta["image_loaders"]["val"],
         references_per_image=meta["references"]["val"],
+        full_config=cfg,
     )
     history = trainer.fit(
         resume_from=str(trainer.output_dir / "last.pt") if resume else None

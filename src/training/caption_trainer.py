@@ -66,11 +66,16 @@ class CaptionTrainer:
         vocab=None,
         image_loader: Optional[DataLoader] = None,
         references_per_image: Optional[List[List[str]]] = None,
+        full_config: Optional[Dict[str, Any]] = None,
     ):
         self.model = model
         self.train_loader = train_loader
         self.val_loader = val_loader
         self.cfg = dict(cfg)
+        # The *full* config (model, data, generation) is stored in the
+        # checkpoint: it is the authoritative description of the model, and a
+        # tuning trial can change the architecture (the decoder width).
+        self.full_config = dict(full_config) if full_config else None
         self.tracker = tracker
         self.metadata = dict(metadata or {})
         self.vocab = vocab
@@ -378,7 +383,7 @@ class CaptionTrainer:
             "select_metric": self.select_name,
             "select_metric_value": self.select_metric_value,
             "select_best_epoch": self.select_best_epoch,
-            "config": self.cfg,
+            "config": self.full_config or self.cfg,
             "metadata": {
                 **self.metadata,
                 "vocab": self.vocab.itos if self.vocab is not None else None,

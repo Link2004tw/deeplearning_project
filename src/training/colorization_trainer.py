@@ -61,11 +61,15 @@ class ColorizationTrainer:
         ab_weights: Optional[torch.Tensor] = None,
         rebalance_bins: int = 10,
         sample_batch: Optional[tuple] = None,
+        full_config: Optional[Dict[str, Any]] = None,
     ):
         self.model = model
         self.train_loader = train_loader
         self.val_loader = val_loader
         self.cfg = dict(cfg)
+        # The *full* config (model, data) is stored in the checkpoint: it is
+        # the authoritative description of the model.
+        self.full_config = dict(full_config) if full_config else None
         self.tracker = tracker
         self.metadata = dict(metadata or {})
         self.ab_weights = ab_weights
@@ -351,7 +355,7 @@ class ColorizationTrainer:
             "best_metric": self.best_metric,
             "best_epoch": self.best_epoch,
             "monitor": self.monitor,
-            "config": self.cfg,
+            "config": self.full_config or self.cfg,
             "metadata": {
                 **self.metadata,
                 "ab_weights": (

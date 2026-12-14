@@ -71,3 +71,151 @@ def test_checkpoint_config_of_a_file_without_a_config(tmp_path):
     path = tmp_path / "best.pt"
     torch.save({"model_state_dict": {}}, path)
     assert checkpoint_config(str(path)) is None
+
+
+def test_the_caption_trainer_stores_the_full_config(tmp_path):
+    """The checkpoint has to describe the *model*, not only the training.
+
+    A tuning trial can change the architecture (the decoder width); the
+    checkpoint therefore carries the whole config, so that an evaluation
+    rebuilds exactly the model that was trained.
+    """
+    import torch
+
+    from src.data.captions import Vocabulary
+    from src.models.captioning import build_captioning_model
+    from src.training.caption_trainer import CaptionTrainer
+    from tests.test_captioning import _FakeCaptionLoader
+
+    vocab = Vocabulary(min_freq=1)
+    vocab.build(["a bird is brown", "a red bird"])
+    model = build_captioning_model(
+        vocab_size=len(vocab),
+        encoder_name="scratch_cnn",
+        encoder_feature_dim=8,
+        encoder_kwargs={"feature_dim": 8},
+        decoder_kwargs={"embed_dim": 16, "hidden_dim": 32},
+        verbose=False,
+    )
+    train_cfg = {
+        "epochs": 1,
+        "run_name": "unit",
+        "output_dir": str(tmp_path / "caption"),
+        "optimizer": "adam",
+        "lr": 1e-3,
+        "scheduler": "none",
+        "progress": False,
+    }
+    full_config = {
+        "run_name": "unit",
+        "model": {"encoder": "scratch_cnn", "decoder_kwargs": {"hidden_dim": 32}},
+        "data": {"image_size": 224},
+        "train": train_cfg,
+    }
+    trainer = CaptionTrainer(
+        model,
+        _FakeCaptionLoader(vocab_size=len(vocab)),
+        _FakeCaptionLoader(vocab_size=len(vocab)),
+        train_cfg,
+        vocab=vocab,
+        full_config=full_config,
+    )
+    trainer.fit()
+
+    checkpoint = torch.load(
+        tmp_path / "caption" / "best.pt", map_location="cpu", weights_only=False
+    )
+    assert checkpoint["config"]["model"]["decoder_kwargs"]["hidden_dim"] == 32
+    assert checkpoint["config"]["data"]["image_size"] == 224
+
+    # The stored config is merged over the command-line config on evaluate.
+    merged = merge_checkpoint_config(
+        {"model": {"decoder_kwargs": {"hidden_dim": 512}}, "run_name": "other"},
+        checkpoint["config"],
+        verbose=False,
+    )
+    assert merged["model"]["decoder_kwargs"]["hidden_dim"] == 32
+
+
+def test_the_colorization_trainer_stores_the_full_config(tmp_path):
+    import torch
+
+    from src.models import build_colorization_model
+    from src.training.colorization_trainer import ColorizationTrainer
+    from tests.test_colorization import _FakeColorLoader
+
+    model = build_colorization_model("scratch_cnn", verbose=False)
+    train_cfg = {
+        "epochs": 1,
+        "run_name": "unit",
+        "output_dir": str(tmp_path / "colorize"),
+        "optimizer": "adam",
+        "lr": 1e-3,
+        "scheduler": "none",
+        "progress": False,
+        "compute_ssim": False,
+    }
+    full_config = {
+        "run_name": "unit",
+        "model": {"encoder": "scratch_cnn"},
+        "data": {"image_size": 224},
+        "train": train_cfg,
+    }
+    trainer = ColorizationTrainer(
+        model,
+        _FakeColorLoader(),
+        _FakeColorLoader(),
+        train_cfg,
+        ab_weights=torch.ones(4, 4),
+        rebalance_bins=4,
+        full_config=full_config,
+    )
+    trainer.fit()
+
+    checkpoint = torch.load(
+        tmp_path / "colorize" / "best.pt", map_location="cpu", weights_only=False
+    )
+    assert checkpoint["config"]["model"]["encoder"] == "scratch_cnn"
+    assert checkpoint["config"]["data"]["image_size"] == 224
+
+
+def test_a_trainer_without_the_full_config_still_saves_a_config(tmp_path):
+    """Older checkpoints stored only the train section - they still work."""
+    import torch
+
+    from src.data.captions import Vocabulary
+    from src.models.captioning import build_captioning_model
+    from src.training.caption_trainer import CaptionTrainer
+    from tests.test_captioning import _FakeCaptionLoader
+
+    vocab = Vocabulary(min_freq=1)
+    vocab.build(["a bird is brown"])
+    model = build_captioning_model(
+        vocab_size=len(vocab),
+        encoder_name="scratch_cnn",
+        encoder_feature_dim=8,
+        encoder_kwargs={"feature_dim": 8},
+        decoder_kwargs={"embed_dim": 16, "hidden_dim": 32},
+        verbose=False,
+    )
+    trainer = CaptionTrainer(
+        model,
+        _FakeCaptionLoader(vocab_size=len(vocab)),
+        _FakeCaptionLoader(vocab_size=len(vocab)),
+        {
+            "epochs": 1,
+            "run_name": "unit",
+            "output_dir": str(tmp_path / "caption"),
+            "optimizer": "adam",
+            "lr": 1e-3,
+            "scheduler": "none",
+            "progress": False,
+        },
+        vocab=vocab,
+    )
+    trainer.fit()
+
+    checkpoint = torch.load(
+        tmp_path / "caption" / "best.pt", map_location="cpu", weights_only=False
+    )
+    assert checkpoint["config"]["epochs"] == 1

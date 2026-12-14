@@ -112,6 +112,7 @@ def train(
         ab_weights=meta["ab_weights"],
         rebalance_bins=meta["rebalance_bins"],
         sample_batch=sample_batch,
+        full_config=cfg,
     )
     history = trainer.fit(
         resume_from=str(trainer.output_dir / "last.pt") if resume else None
