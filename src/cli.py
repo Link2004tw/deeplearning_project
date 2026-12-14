@@ -305,7 +305,19 @@ def cmd_tune(args):
     search_space = _load_search_space(args.config)
     tracker = get_tracker(base_cfg, task="classification")
 
-    def build_and_train(trial_cfg):
+    def build_and_train(trial_cfg, trial_id=0):
+        trial_cfg = copy.deepcopy(trial_cfg)
+        # Every trial gets its own run name, checkpoint directory and tracked
+        # run, so the trials cannot overwrite each other. The id is the
+        # position of the trial in the search (not the number of trials that
+        # were run), so a restarted search keeps the directories stable.
+        trial_cfg["run_name"] = (
+            f"{base_cfg.get('run_name', 'cls')}_{method}_t{trial_id}"
+        )
+        trial_cfg.setdefault("train", {})["output_dir"] = (
+            Path("outputs/checkpoints") / trial_cfg["run_name"]
+        )
+        trial_cfg.setdefault("tracking", {})["run_name"] = trial_cfg["run_name"]
         model = build_model(trial_cfg, num_classes, device)
         trainer = Trainer(model, train_loader, val_loader, trial_cfg["train"], tracker)
         history = trainer.fit()
@@ -363,6 +375,7 @@ def cmd_tune_colorization(args):
         trial_cfg.setdefault("train", {})["output_dir"] = (
             Path("outputs/checkpoints") / trial_cfg["run_name"]
         )
+        trial_cfg.setdefault("tracking", {})["run_name"] = trial_cfg["run_name"]
         result = pipeline.train(trial_cfg, device=str(device))
         metrics = result["metrics"]
         return {
@@ -420,6 +433,7 @@ def cmd_tune_captioning(args):
         trial_cfg.setdefault("train", {})["output_dir"] = (
             Path("outputs/checkpoints") / trial_cfg["run_name"]
         )
+        trial_cfg.setdefault("tracking", {})["run_name"] = trial_cfg["run_name"]
         result = pipeline.train(trial_cfg, device=str(device))
         metrics = result["metrics"]
         return {

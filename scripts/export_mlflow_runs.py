@@ -57,6 +57,8 @@ def main() -> int:
         )
         for run in runs:
             metrics = dict(run.data.metrics)
+            params = dict(run.data.params)
+            tags = run.data.tags
             headline = HEADLINE.get(experiment_name, "")
             value = metrics.get(headline)
             rows.append(
@@ -64,7 +66,7 @@ def main() -> int:
                     "experiment": experiment_name,
                     "run_id": run.info.run_id,
                     "run_name": run.info.run_name,
-                    "task": run.data.tags.get("task", ""),
+                    "task": tags.get("task", ""),
                     "status": run.info.status,
                     "start_time": datetime.fromtimestamp(
                         run.info.start_time / 1000
@@ -76,8 +78,10 @@ def main() -> int:
                     ),
                     "headline_metric": headline,
                     "headline_value": f"{value:.4f}" if value is not None else "",
-                    "search": run.data.tags.get("search", ""),
-                    "trial_id": run.data.tags.get("trial_id", ""),
+                    # The searcher logs the search method and the trial id as
+                    # parameters; older runs carry them as tags.
+                    "search": tags.get("search") or params.get("search", ""),
+                    "trial_id": tags.get("trial_id") or params.get("trial_id", ""),
                 }
             )
 
