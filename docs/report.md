@@ -708,6 +708,30 @@ standard deviation over the last ten epochs.
 | Scratch CNN encoder | 0.4983 | 0.4804 | 0.018 | 0.012 |
 <!-- /table -->
 
+**The justification, in words.**
+
+*Colorization.* The winner is the best random-search trial (learning rate
+5.8e-4, backbone multiplier 0.3) at **23.336 dB** — 0.11 dB above the scratch
+backbone run and 0.39 dB above the ResNet50 backbone run. The rule picks it,
+but the number must be read with the noise table above: **the gap to the
+scratch model (0.11 dB) is smaller than the fluctuation inside a single run**
+(the scratch run's own last ten epochs have a standard deviation of 0.94 dB,
+and its best and second-best epoch differ by 0.30 dB). So the *architecture*
+question is settled — a U-Net on a from-scratch encoder is at least as good
+as a U-Net on the pretrained ResNet50 — while the *learning rate* found by
+the random search is a small, real improvement. We report the winner of the
+rule because the rule was fixed before the runs (ADR-0011); we do not claim
+that 0.11 dB is a significant difference.
+
+*Captioning.* The winner is a tuning trial with the wide decoder (512 hidden
+units) and the small learning rate (3e-4). Here the gaps **are** larger than
+the noise: every 512-unit trial scores 0.60–0.63 BLEU-4 and every 256-unit
+trial 0.55–0.57, a difference of 0.05–0.08 against a per-run standard
+deviation of 0.02–0.05. The decoder width is a real effect; the learning
+rate is a mild one. The selected model is also the first model of the project
+that clearly beats the trivial "most frequent caption" baseline (BLEU-4
+0.565 on the validation split) — the reason is in section 11.7.
+
 **The selected models on the test split** (touched once per task, after the
 winners were known):
 
