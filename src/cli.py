@@ -351,17 +351,18 @@ def cmd_tune_colorization(args):
     tracker = get_tracker(base_cfg, task="colorization")
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    def build_and_train(trial_cfg):
+    def build_and_train(trial_cfg, trial_id=0):
         trial_cfg = copy.deepcopy(trial_cfg)
         # Every trial gets its own run name, checkpoint directory and tracked
-        # run, so the trials cannot overwrite each other.
+        # run, so the trials cannot overwrite each other. The id is the
+        # position of the trial in the search (not the number of trials that
+        # were run), so a restarted search keeps the directories stable.
         trial_cfg["run_name"] = (
-            f"{base_cfg.get('run_name', 'colorize')}_{method}_t{counter['n']}"
+            f"{base_cfg.get('run_name', 'colorize')}_{method}_t{trial_id}"
         )
         trial_cfg.setdefault("train", {})["output_dir"] = (
             Path("outputs/checkpoints") / trial_cfg["run_name"]
         )
-        counter["n"] += 1
         result = pipeline.train(trial_cfg, device=str(device))
         metrics = result["metrics"]
         return {
@@ -372,7 +373,6 @@ def cmd_tune_colorization(args):
 
     search_cfg = cfg.get("search") or {}
     method = search_cfg.get("method", "grid")
-    counter = {"n": 0}
     output_dir = search_cfg.get("output_dir", "outputs/tuning/colorization")
     if method == "grid":
         searcher = GridSearcher(search_space, tracker)
@@ -408,17 +408,18 @@ def cmd_tune_captioning(args):
     tracker = get_tracker(base_cfg, task="captioning")
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    def build_and_train(trial_cfg):
+    def build_and_train(trial_cfg, trial_id=0):
         trial_cfg = copy.deepcopy(trial_cfg)
         # Every trial gets its own run name, checkpoint directory and tracked
-        # run, so the trials cannot overwrite each other.
+        # run, so the trials cannot overwrite each other. The id is the
+        # position of the trial in the search (not the number of trials that
+        # were run), so a restarted search keeps the directories stable.
         trial_cfg["run_name"] = (
-            f"{base_cfg.get('run_name', 'caption')}_{method}_t{counter['n']}"
+            f"{base_cfg.get('run_name', 'caption')}_{method}_t{trial_id}"
         )
         trial_cfg.setdefault("train", {})["output_dir"] = (
             Path("outputs/checkpoints") / trial_cfg["run_name"]
         )
-        counter["n"] += 1
         result = pipeline.train(trial_cfg, device=str(device))
         metrics = result["metrics"]
         return {
@@ -429,7 +430,6 @@ def cmd_tune_captioning(args):
 
     search_cfg = cfg.get("search") or {}
     method = search_cfg.get("method", "grid")
-    counter = {"n": 0}
     output_dir = search_cfg.get("output_dir", "outputs/tuning/captioning")
     if method == "grid":
         searcher = GridSearcher(search_space, tracker)

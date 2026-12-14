@@ -1,5 +1,6 @@
 from typing import Dict, Any, List, Callable, Optional
 from dataclasses import dataclass
+import inspect
 import time
 import csv
 import json
@@ -48,6 +49,36 @@ def trial_signature(params: Dict[str, Any]) -> str:
     return json.dumps(params, sort_keys=True, default=str)
 
 
+def accepts_trial_id(fn: Callable) -> bool:
+    """Does the training callback want the trial id as a second argument?
+
+    The trial id is the *position* of the trial in the search, not the number
+    of trials that were actually run: a search that is restarted after a crash
+    skips the trials that are already recorded, and the remaining trials must
+    still get their original id - otherwise two different trials would write
+    into the same checkpoint directory.
+    """
+    try:
+        params = inspect.signature(fn).parameters
+    except (TypeError, ValueError):  # pragma: no cover - builtins
+        return False
+    if any(p.kind == p.VAR_POSITIONAL for p in params.values()):
+        return True
+    positional = [
+        p
+        for p in params.values()
+        if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
+    ]
+    return len(positional) >= 2
+
+
+def call_builder(fn: Callable, cfg: Dict[str, Any], trial_id: int) -> Dict[str, float]:
+    """Call the training callback with the trial id when it accepts one."""
+    if accepts_trial_id(fn):
+        return fn(cfg, trial_id)
+    return fn(cfg)
+
+
 def load_completed_trials(csv_path: str) -> Dict[str, Dict[str, str]]:
     """Read the trials that are already recorded in a trial CSV.
 
@@ -73,7 +104,7 @@ class GridSearcher:
     def run(
         self,
         base_cfg: Dict[str, Any],
-        build_and_train_fn: Callable[[Dict[str, Any]], Dict[str, float]],
+        build_and_train_fn: Callable[..., Dict[str, float]],
         n_trials: Optional[int] = None,
         output_dir: str = "outputs/tuning",
         metric_names: Optional[List[str]] = None,
@@ -82,7 +113,9 @@ class GridSearcher:
 
         Args:
             base_cfg: base configuration every trial is merged onto.
-            build_and_train_fn: injected training strategy.
+            build_and_train_fn: injected training strategy. It is called with
+                the merged configuration and (when it accepts a second
+                argument) the id of the trial.
             n_trials: optional cap on the number of trials.
             output_dir: where the trial CSV is written.
             metric_names: metric columns of the CSV (defaults to the M1
@@ -99,6 +132,7 @@ class GridSearcher:
             configs = configs[:n_trials]
 
         results = []
+        failures: List[str] = []
         # One handle for the whole run; each row is flushed immediately so a
         # crash cannot lose finished trials. Trials that already have a row
         # (an earlier, interrupted run) are reused instead of repeated.
@@ -133,12 +167,18 @@ class GridSearcher:
 
                 start_time = time.time()
                 try:
-                    metrics = build_and_train_fn(cfg)
+                    metrics = call_builder(build_and_train_fn, cfg, trial_id)
                 except Exception as e:
-                    metrics = {name: 0.0 for name in metric_names}
-                    metrics["error"] = str(e)
+                    # A failed trial is *not* recorded: it has no result, and
+                    # the search must be able to run it again (the row would
+                    # otherwise mark it as done). The failure is reported at
+                    # the end of the search, so the job exits with an error
+                    # and the runner retries it.
+                    failures.append(f"trial {trial_id}: {e}")
+                    print(f"[grid] trial {trial_id} FAILED: {e}", flush=True)
                     if self.tracker:
                         self.tracker.log_metrics({"error": str(e)}, step=trial_id)
+                    continue
 
                 elapsed = time.time() - start_time
                 metrics.setdefault("time_s", elapsed)
@@ -168,5 +208,11 @@ class GridSearcher:
                     elapsed,
                 )
                 f.flush()
+
+        if failures:
+            raise RuntimeError(
+                f"{len(failures)} grid trial(s) failed and must be run again: "
+                + "; ".join(failures)
+            )
 
         return results
