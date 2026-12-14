@@ -98,6 +98,11 @@ details (bill, wing bars, eye stripe).*
 *Nearly perfectly balanced: 29–30 images per class, so the accuracy numbers
 are not distorted by class imbalance.*
 
+![Image statistics](../outputs/figures/image_stats.png)
+
+*The image sizes and the pixel statistics: 500×375 is the standard photo size
+of the dataset, with a few square and a few small images.*
+
 ![Caption statistics](../outputs/figures/caption_stats.png)
 
 *The captions are formulaic ("this bird has a …") and short — this is why the
