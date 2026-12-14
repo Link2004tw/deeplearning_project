@@ -306,7 +306,7 @@ figures below are written by the pipelines (`<run>_curves.png`).
 
 *The scratch colorizer: the training loss falls smoothly while the validation
 PSNR fluctuates by ±1.5 dB — the reason the best-epoch selection carries a
-few tenths of a dB of noise (section 11.7).*
+few tenths of a dB of noise (section 11.8).*
 
 ![Captioning curves](../outputs/figures/caption_resnet50_curves.png)
 
@@ -462,7 +462,7 @@ pass costs 1.1 s (greedy) versus 1.4 s (beam 5): the change is free.
 baseline reaches BLEU-4 0.565 / ROUGE-L 0.692 on the same validation split:
 with ten references per image, a generic sentence matches *something* in most
 reference sets. A captioning model on this dataset is only meaningful if it
-beats that baseline — see section 11.6.
+beats that baseline — see section 11.7.
 
 ---
 
@@ -719,7 +719,22 @@ runner therefore runs **one job at a time**.
 * The M1 Grad-CAM comparison figure contained only its first image: the save
   block was indented inside the row loop (found while writing section 8).
 
-### 11.6 The trivial captioning baseline beats the cross-entropy-selected model
+### 11.6 A full tmpfs slowed the experiment matrix down by 15×
+
+The colourization grid search suddenly became 15× slower (30 min per epoch
+instead of 2 min) in the middle of the matrix. The cause was not the model:
+`/tmp` is a **7.8 GB tmpfs** on this machine, and the test suite (which
+trains full-size models and writes their checkpoints) had filled it with
+6.5 GB of temporary files. With the tmpfs full, the dataloader workers could
+not write their shared memory, and every disk write of the training job
+became an error-and-retry.
+
+**Fix:** the tests now run with a temporary directory on the disk
+(`scripts/run_tests.sh`) and clean it up afterwards. The lesson is recorded
+here because it is easy to misread as "the GPU got slower": the first symptom
+was a 6-hour gap between two trials that should have taken 36 minutes.
+
+### 11.7 The trivial captioning baseline beats the cross-entropy-selected model
 
 The evaluation reports a trivial baseline next to the model: the **most
 frequent caption of the training split**, used for every image. On our
@@ -767,7 +782,7 @@ most common sentence. The obvious upgrades — an attention over the feature
 maps, a reranker, and a discriminator that punishes generic captions — are
 the first things we would try with more GPU time.
 
-### 11.7 Limitations
+### 11.8 Limitations
 
 * **One seed.** Every number is a single run with seed 42; no confidence
   intervals. With the GPU budget of one laptop we preferred more trials over

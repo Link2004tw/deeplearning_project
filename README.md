@@ -259,6 +259,9 @@ These are **not** needed to train or evaluate the models; they build the
 deliverables of the report.
 
 ```bash
+# the test suite (the temporary directory is kept off the RAM disk - a full
+# /tmp slows the experiment matrix down by 15x)
+bash scripts/run_tests.sh
 # refresh the report/README tables from the run artifacts
 PYTHONPATH=. .venv/bin/python scripts/build_report_tables.py
 
