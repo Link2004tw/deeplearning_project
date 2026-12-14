@@ -1,0 +1,73 @@
+"""Tests for the configuration a checkpoint carries (src/utils/checkpoint_config.py)."""
+
+from __future__ import annotations
+
+import copy
+
+import pytest
+
+from src.utils.checkpoint_config import (
+    checkpoint_config,
+    merge_checkpoint_config,
+)
+
+
+def test_merge_prefers_the_stored_model_and_data_sections():
+    cfg = {
+        "run_name": "from_the_file",
+        "model": {"encoder": "resnet50", "decoder_kwargs": {"hidden_dim": 512}},
+        "data": {"image_size": 224},
+        "generation": {"beam_size": 1},
+        "tracking": {"experiment": "cub200-captioning"},
+    }
+    stored = {
+        "run_name": "trial_3",
+        "model": {"encoder": "resnet50", "decoder_kwargs": {"hidden_dim": 256}},
+        "data": {"image_size": 256},
+        "generation": {"beam_size": 5},
+        "tracking": {"experiment": "somewhere else"},
+    }
+    merged = merge_checkpoint_config(cfg, stored, verbose=False)
+
+    # The architecture and the data come from the checkpoint ...
+    assert merged["model"]["decoder_kwargs"]["hidden_dim"] == 256
+    assert merged["data"]["image_size"] == 256
+    assert merged["generation"]["beam_size"] == 5
+    assert merged["run_name"] == "trial_3"
+    # ... everything else stays with the command-line config ...
+    assert merged["tracking"]["experiment"] == "cub200-captioning"
+    # ... and the input is not modified.
+    assert cfg["model"]["decoder_kwargs"]["hidden_dim"] == 512
+    assert cfg["run_name"] == "from_the_file"
+
+
+def test_merge_without_a_stored_config_returns_a_copy():
+    cfg = {"model": {"encoder": "scratch_cnn"}}
+    merged = merge_checkpoint_config(cfg, None, verbose=False)
+    assert merged == cfg
+    assert merged is not cfg
+
+
+def test_merge_ignores_empty_sections():
+    cfg = {"model": {"encoder": "scratch_cnn"}, "data": {"image_size": 224}}
+    stored = {"model": None, "data": {"image_size": 224}}
+    merged = merge_checkpoint_config(cfg, stored, verbose=False)
+    assert merged["model"] == {"encoder": "scratch_cnn"}
+    assert merged["data"]["image_size"] == 224
+
+
+def test_checkpoint_config_reads_the_payload(tmp_path):
+    import torch
+
+    path = tmp_path / "best.pt"
+    torch.save({"config": {"run_name": "unit"}, "model_state_dict": {}}, path)
+    assert checkpoint_config(str(path)) == {"run_name": "unit"}
+    assert checkpoint_config(str(tmp_path / "missing.pt")) is None
+
+
+def test_checkpoint_config_of_a_file_without_a_config(tmp_path):
+    import torch
+
+    path = tmp_path / "best.pt"
+    torch.save({"model_state_dict": {}}, path)
+    assert checkpoint_config(str(path)) is None

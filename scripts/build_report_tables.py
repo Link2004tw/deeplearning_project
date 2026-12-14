@@ -34,13 +34,21 @@ REPORT = ROOT / "docs" / "report.md"
 
 def load_metrics(name: str) -> Optional[Dict]:
     """Load the metrics of a run; the values live under the ``metrics`` key."""
+    payload = load_payload(name)
+    if payload is None:
+        return None
+    metrics = payload.get("metrics", payload)
+    return metrics if isinstance(metrics, dict) else None
+
+
+def load_payload(name: str) -> Optional[Dict]:
+    """Load the whole metrics file (run name, split and metrics)."""
     path = METRICS_DIR / f"{name}.json"
     if not path.exists():
         return None
     with open(path) as f:
         payload = json.load(f)
-    metrics = payload.get("metrics", payload)
-    return metrics if isinstance(metrics, dict) else None
+    return payload if isinstance(payload, dict) else None
 
 
 def fmt(value, digits: int = 3) -> str:
@@ -80,29 +88,26 @@ def colorization_val_table() -> str:
 
 
 def colorization_test_table() -> str:
-    rows = [
-        ("Scratch CNN (ours)", "colorize_scratch"),
-        ("ResNet50 (ours, M1 checkpoint)", "colorize_resnet50"),
-    ]
+    """The final test numbers of the *selected* colorization model."""
     lines = [
         "| Model | PSNR (dB) | SSIM | L1 (ab) |",
         "|---|---:|---:|---:|",
     ]
-    for label, run in rows:
-        m = load_metrics(f"{run}_test")
-        if not m:
-            lines.append(f"| {label} | (not evaluated yet) | | |")
-            continue
-        lines.append(
-            f"| {label} | {fmt(m.get('psnr'), 2)} | {fmt(m.get('ssim'))} | "
-            f"{fmt(m.get('l1_ab'))} |"
-        )
-    baseline = load_metrics("colorize_resnet50_test")
-    if baseline:
+    final = load_metrics("final_colorization_test")
+    if not final:
+        lines.append("| (the final test evaluation has not run yet) | | | |")
+        return "\n".join(lines)
+    payload = load_payload("final_colorization_test") or {}
+    run_name = payload.get("run_name", "the selected model")
+    lines.append(
+        f"| **{run_name} (selected)** | **{fmt(final.get('psnr'), 2)}** | "
+        f"**{fmt(final.get('ssim'))}** | **{fmt(final.get('l1_ab'))}** |"
+    )
+    if "grayscale_baseline_psnr" in final:
         lines.append(
             f"| *Grayscale input (baseline)* | "
-            f"*{fmt(baseline.get('grayscale_baseline_psnr'), 2)}* | "
-            f"*{fmt(baseline.get('grayscale_baseline_ssim'))}* | - |"
+            f"*{fmt(final.get('grayscale_baseline_psnr'), 2)}* | "
+            f"*{fmt(final.get('grayscale_baseline_ssim'))}* | - |"
         )
     return "\n".join(lines)
 
@@ -149,25 +154,29 @@ def _captioning_baseline_rows(*runs: str) -> List[str]:
 
 
 def captioning_test_table() -> str:
-    rows = [
-        ("Scratch CNN encoder (ours)", "caption_scratch"),
-        ("ResNet50 encoder (ours, M1 checkpoint)", "caption_resnet50"),
-    ]
+    """The final test numbers of the *selected* captioning model."""
     lines = [
         "| Encoder | BLEU-1 | BLEU-2 | BLEU-3 | BLEU-4 | ROUGE-L |",
         "|---|---:|---:|---:|---:|---:|",
     ]
-    for label, run in rows:
-        m = load_metrics(f"{run}_test")
-        if not m:
-            lines.append(f"| {label} | (not evaluated yet) | | | | |")
-            continue
+    final = load_metrics("final_captioning_test")
+    if not final:
+        lines.append("| (the final test evaluation has not run yet) | | | | | |")
+        return "\n".join(lines)
+    payload = load_payload("final_captioning_test") or {}
+    run_name = payload.get("run_name", "the selected model")
+    lines.append(
+        f"| **{run_name} (selected)** | **{fmt(final.get('bleu1'))}** | "
+        f"**{fmt(final.get('bleu2'))}** | **{fmt(final.get('bleu3'))}** | "
+        f"**{fmt(final.get('bleu4'))}** | **{fmt(final.get('rouge_l'))}** |"
+    )
+    if "baseline_bleu4" in final:
         lines.append(
-            f"| {label} | {fmt(m.get('bleu1'))} | {fmt(m.get('bleu2'))} | "
-            f"{fmt(m.get('bleu3'))} | {fmt(m.get('bleu4'))} | "
-            f"{fmt(m.get('rouge_l'))} |"
+            f"| *Trivial baseline (most frequent caption)* | "
+            f"*{fmt(final.get('baseline_bleu1'))}* | *{fmt(final.get('baseline_bleu2'))}* | "
+            f"*{fmt(final.get('baseline_bleu3'))}* | *{fmt(final.get('baseline_bleu4'))}* | "
+            f"*{fmt(final.get('baseline_rouge_l'))}* |"
         )
-    lines.extend(_captioning_baseline_rows("caption_resnet50", "caption_scratch"))
     return "\n".join(lines)
 
 

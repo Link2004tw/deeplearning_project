@@ -198,7 +198,7 @@ already finished, so it can be started again after a crash.
 | Colorization (validation) | colorize_scratch | psnr | 23.2279 dB | grayscale input: 21.18 dB |
 | Colorization (validation) | colorize_resnet50 | psnr | 22.9425 dB | grayscale input: 21.18 dB |
 | Captioning (validation) | caption_scratch | bleu4 | 0.4773 | trivial baseline: 0.565 BLEU-4 |
-| Captioning (validation) | caption_resnet50 | bleu4 | 0.4801 | trivial baseline: 0.565 BLEU-4 |
+| Captioning (validation) | caption_resnet50 | bleu4 | 0.5636 | trivial baseline: 0.565 BLEU-4 |
 <!-- /table -->
 
 *(The table above is generated from the run artifacts by
