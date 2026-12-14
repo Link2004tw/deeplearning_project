@@ -376,11 +376,14 @@ def cmd_tune_colorization(args):
             Path("outputs/checkpoints") / trial_cfg["run_name"]
         )
         trial_cfg.setdefault("tracking", {})["run_name"] = trial_cfg["run_name"]
-        result = pipeline.train(trial_cfg, device=str(device))
+        # A trial that was interrupted continues from its last checkpoint; a
+        # trial that never ran starts from scratch.
+        result = pipeline.train(trial_cfg, device=str(device), resume=True)
         metrics = result["metrics"]
+        val_loss = (result["history"].get("val_loss") or [0.0])[-1]
         return {
             "psnr": metrics["psnr"],
-            "val_loss": metrics.get("weighted_loss", metrics.get("l1_ab", 0.0)),
+            "val_loss": metrics.get("weighted_loss", metrics.get("l1_ab", val_loss)),
             "ssim": metrics["ssim"],
         }
 
@@ -434,12 +437,15 @@ def cmd_tune_captioning(args):
             Path("outputs/checkpoints") / trial_cfg["run_name"]
         )
         trial_cfg.setdefault("tracking", {})["run_name"] = trial_cfg["run_name"]
-        result = pipeline.train(trial_cfg, device=str(device))
+        # A trial that was interrupted continues from its last checkpoint; a
+        # trial that never ran starts from scratch.
+        result = pipeline.train(trial_cfg, device=str(device), resume=True)
         metrics = result["metrics"]
+        val_loss = (result["history"].get("val_loss") or [0.0])[-1]
         return {
             "bleu4": metrics["bleu4"],
             "bleu1": metrics["bleu1"],
-            "val_loss": result["history"]["val_loss"][-1],
+            "val_loss": val_loss,
         }
 
     search_cfg = cfg.get("search") or {}

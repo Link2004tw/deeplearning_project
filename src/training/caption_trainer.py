@@ -100,7 +100,13 @@ class CaptionTrainer:
         self.min_epochs = int(es_cfg.get("min_epochs", 0))
 
         self.pad_idx = int(self.cfg.get("pad_idx", PAD_IDX))
-        self.criterion = nn.CrossEntropyLoss(ignore_index=self.pad_idx)
+        # Label smoothing is **off by default**: the round-1 runs stay
+        # bit-for-bit reproducible (ADR-0027). The improvement round switches
+        # it on with ``train.label_smoothing``.
+        self.label_smoothing = float(self.cfg.get("label_smoothing", 0.0))
+        self.criterion = nn.CrossEntropyLoss(
+            ignore_index=self.pad_idx, label_smoothing=self.label_smoothing
+        )
 
         self.warmup_epochs = int(self.cfg.get("warmup_epochs", 0))
         self.use_amp = bool(self.cfg.get("amp", False)) and self.device.type == "cuda"

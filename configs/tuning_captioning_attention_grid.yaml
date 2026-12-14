@@ -1,0 +1,29 @@
+# Improvement round (ADR-0027): captioning with the attention decoder - grid.
+#
+# Full-budget trials (ADR-0002): every trial trains on the full train split
+# for the full 30 epochs. Only the trial *count* is reduced - this is an
+# improvement round, not the main tuning protocol.
+#
+# The grid has 4 cells: decoder learning rate x decoder width. The decoder
+# width was the strongest factor in the round-1 search (512 clearly beat
+# 256), so 1024 is tried next to it.
+#
+# Run: python -m src.cli tune --task captioning --config configs/tuning_captioning_attention_grid.yaml
+base_config: configs/captioning_attention.yaml
+
+budget:
+  epochs: null      # null = use the base config's epoch count (full budget)
+  subset: null      # null = full training split
+
+search:
+  method: grid
+  n_trials: null    # null = run the whole grid (4 cells)
+  output_dir: outputs/tuning/captioning_attention
+
+search_space:
+  train.lr:
+    type: categorical
+    values: [0.0003, 0.001]
+  model.decoder_kwargs.hidden_dim:
+    type: categorical
+    values: [512, 1024]
