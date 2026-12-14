@@ -44,6 +44,8 @@ run_job() {
   # run_job <name> <command...>
   local name="$1"; shift
   local logfile="$LOGDIR/$name.log"
+  local attempt=1
+  local max_attempts=3
 
   # Only a job that finished *successfully* is skipped; a failed job (exit
   # code != 0) must be retried, and a job without a log simply starts.
@@ -53,13 +55,33 @@ run_job() {
   fi
 
   while [ "$(jobs -rp | wc -l)" -ge "$MAXJOBS" ]; do sleep 15; done
-  log "START $name"
-  (
-    "$@" >> "$logfile" 2>&1
+
+  # A failed job is retried: the training jobs resume from their last
+  # checkpoint and the searches resume from their trial CSV, so a retry only
+  # repeats the work that did not succeed.
+  while [ "$attempt" -le "$max_attempts" ]; do
+    log "START $name (attempt $attempt/$max_attempts)"
+    (
+      "$@" >> "$logfile" 2>&1
+      local code=$?
+      echo "EXIT_CODE=$code" >> "$logfile"
+      log "DONE  $name (exit $code, attempt $attempt/$max_attempts)"
+      exit $code
+    ) &
+    wait $!
     local code=$?
-    echo "EXIT_CODE=$code" >> "$logfile"
-    log "DONE  $name (exit $code)"
-  ) &
+    if [ "$code" -eq 0 ]; then
+      return 0
+    fi
+    attempt=$((attempt + 1))
+    if [ "$attempt" -le "$max_attempts" ]; then
+      log "RETRY $name (failed with exit $code)"
+      sleep 30
+    fi
+  done
+
+  log "FAIL  $name (gave up after $max_attempts attempts)"
+  return 1
 }
 
 wait_all() {
