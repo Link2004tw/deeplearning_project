@@ -23,10 +23,13 @@ import argparse
 import csv
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Dict, List, Optional
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
 METRICS_DIR = ROOT / "outputs" / "metrics"
 TUNING_DIR = ROOT / "outputs" / "tuning"
 REPORT = ROOT / "docs" / "report.md"
@@ -306,6 +309,43 @@ def final_candidates_table() -> str:
     return "\n".join(lines)
 
 
+def selection_noise_table() -> str:
+    """How much the validation metric fluctuates inside a single run.
+
+    The selection rule ("the best validation metric wins") only means
+    something if the difference between the candidates is larger than the
+    noise of the metric. The numbers come from
+    ``scripts/selection_noise.py``.
+    """
+    path = ROOT / "outputs" / "metrics" / "selection_noise.json"
+    if not path.exists():
+        return "_not measured yet_"
+    with open(path) as f:
+        payload = json.load(f)
+
+    lines: List[str] = []
+    for task, spec in payload.items():
+        rows = spec.get("candidates") or []
+        if not rows:
+            continue
+        metric = spec["metric"]
+        unit = " dB" if metric == "psnr" else ""
+        lines.append(f"**{task}** — the metric of one run, epoch by epoch\n")
+        lines.append(
+            "| Candidate | best epoch | runner-up epoch | gap | std (last 10 epochs) |"
+        )
+        lines.append("|---|---:|---:|---:|---:|")
+        for row in rows:
+            lines.append(
+                f"| {row['label']} | {fmt(row['best'], 4)}{unit} | "
+                f"{fmt(row['runner_up'], 4)}{unit} | "
+                f"{fmt(row['best_vs_runner_up'], 3)}{unit} | "
+                f"{fmt(row['last10_std'], 3)}{unit} |"
+            )
+        lines.append("")
+    return "\n".join(lines).rstrip()
+
+
 BUILDERS = {
     "colorization_val": colorization_val_table,
     "colorization_test": colorization_test_table,
@@ -318,6 +358,7 @@ BUILDERS = {
     "spike": spike_table,
     "readme_m2": readme_m2_table,
     "final_candidates": final_candidates_table,
+    "selection_noise": selection_noise_table,
 }
 
 

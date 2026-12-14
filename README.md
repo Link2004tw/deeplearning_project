@@ -271,6 +271,10 @@ PYTHONPATH=. .venv/bin/python scripts/export_mlflow_runs.py
 # rebuild the training-curve figures of a finished run from its checkpoint
 PYTHONPATH=. .venv/bin/python scripts/rebuild_curves.py
 
+# how much the validation metric fluctuates inside a single run (the noise
+# of the final selection)
+PYTHONPATH=. .venv/bin/python scripts/selection_noise.py
+
 # Grad-CAM figures of the two Milestone 1 encoders
 PYTHONPATH=. .venv/bin/python scripts/make_gradcam_report.py
 
