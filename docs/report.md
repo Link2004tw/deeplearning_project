@@ -534,10 +534,12 @@ runner therefore runs **one job at a time**.
 
 | Member | Owner | Contribution |
 |---|---|---|
-| (to fill) | Colorization lead (Task 2.1) | Colorization data pipeline, U-Net decoder, trainer, evaluation, tuning, results |
-| (to fill) | Captioning lead (Task 2.2) | Captioning data pipeline, LSTM decoder, trainer, BLEU/ROUGE-L, tuning, results |
-| (to fill) | Shared infrastructure | CLI `--task` registry, tuning generalisation, MLflow, configs, README, report, packaging |
+| (to fill) | Colorization lead (Task 2.1) | Colorization data pipeline (Lab conversion, rebalanced L1, augmentation), U-Net decoder, `ColorizationTrainer`, PSNR/SSIM/L1 evaluation, the colorization tuning protocol and its results |
+| (to fill) | Captioning lead (Task 2.2) **and** shared infrastructure | Captioning data pipeline (embedding cache, vocabulary, pair dataset), LSTM decoder, `CaptionTrainer`, BLEU/ROUGE-L, the captioning tuning protocol; plus the shared contracts: the CLI `--task` registry, the task-agnostic tuning, the MLflow tracking, the configs, the README, this report and the final archive |
 | | | |
+
+*Roles confirmed on 14 Dec 2026; the names go in before the submission
+(ADR-0003).*
 
 ---
 
