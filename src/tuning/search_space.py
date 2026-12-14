@@ -38,21 +38,25 @@ class SearchSpace:
     def apply_params(base_cfg: Dict[str, Any], params: Dict[str, Any]) -> Dict[str, Any]:
         """Apply sampled parameters onto a config.
 
-        A dotted key targets a config section (``"train.lr"`` sets
-        ``cfg["train"]["lr"]``); a plain key sets a top-level entry. This is
-        what lets one search space cover hyper-parameters of several
-        sections (``train.*``, ``data.*``) without the caller re-implementing
-        the mapping.
+        A dotted key targets a nested config section: ``"train.lr"`` sets
+        ``cfg["train"]["lr"]`` and ``"model.decoder_kwargs.hidden_dim"`` sets
+        ``cfg["model"]["decoder_kwargs"]["hidden_dim"]``. A plain key sets a
+        top-level entry. This is what lets one search space cover
+        hyper-parameters of several sections (``train.*``, ``data.*``,
+        ``model.*``) without the caller re-implementing the mapping.
         """
         import copy
 
         result = copy.deepcopy(base_cfg)
         for key, value in params.items():
             if "." in key:
-                section, field = key.split(".", 1)
-                if not isinstance(result.get(section), dict):
-                    result[section] = {}
-                result[section][field] = value
+                parts = key.split(".")
+                target = result
+                for part in parts[:-1]:
+                    if not isinstance(target.get(part), dict):
+                        target[part] = {}
+                    target = target[part]
+                target[parts[-1]] = value
             else:
                 result[key] = value
         return result
