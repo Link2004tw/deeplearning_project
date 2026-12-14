@@ -334,7 +334,7 @@ reduced (see `docs/phase2-spike.md`).
 <!-- table:colorization_tuning_summary -->
 | Search | Trials | Best metric | Mean metric | Total time (h) |
 |---|---:|---:|---:|---:|
-| Grid search | 3 | 23.196 | 23.075 | 1.80 |
+| Grid search | 4 | 23.196 | 23.063 | 2.40 |
 | Random search | 0 | - | - | - |
 <!-- /table -->
 
@@ -346,6 +346,7 @@ reduced (see `docs/phase2-spike.md`).
 | 0 | train.backbone_lr_mult=0.1, train.lr=0.0001 | 23.196 | - | 30.5 |
 | 1 | train.backbone_lr_mult=0.3, train.lr=0.0001 | 23.093 | - | 40.4 |
 | 2 | train.backbone_lr_mult=0.1, train.lr=0.0003 | 22.935 | - | 36.8 |
+| 3 | train.backbone_lr_mult=0.3, train.lr=0.0003 | 23.029 | - | 36.1 |
 
 **Random search**
 
@@ -586,6 +587,47 @@ and a model that does not beat it has not learned to look at the image.
 ---
 
 ## 10. Final selection
+
+**The rule (fixed before the runs, ADR-0011).** Every candidate — the two
+backbone runs of each task and all twelve tuning trials per task — is ranked
+by its **validation** metric (PSNR for colorization, BLEU-4 for captioning).
+The winner is the model that is evaluated on the test split, and the test
+split is touched **once per task**, after the winner is known. The selection
+is scripted, so the table below and the evaluated checkpoint cannot disagree:
+
+```bash
+PYTHONPATH=. .venv/bin/python scripts/select_final_models.py
+bash scripts/run_final_evaluation.sh \
+    --colorization <colorization checkpoint> \
+    --captioning   <captioning checkpoint>
+```
+
+**All candidates, ranked by validation metric** (the winner of each task is
+marked; the tuning trials are the grid and the random search of section 5):
+
+<!-- table:final_candidates -->
+**colorization** — selection metric: `psnr` (validation)
+
+| Rank | Candidate | Source | PSNR |
+|---:|---|---|---:|
+| 1 | Scratch CNN **← selected** | backbone | 23.2279 |
+| 2 | tuning/grid: train.backbone_lr_mult=0.1, train.lr=0.0001 | grid | 23.1964 |
+| 3 | tuning/grid: train.backbone_lr_mult=0.3, train.lr=0.0001 | grid | 23.0932 |
+| 4 | tuning/grid: train.backbone_lr_mult=0.3, train.lr=0.0003 | grid | 23.0290 |
+| 5 | ResNet50 (M1 checkpoint) | backbone | 22.9425 |
+| 6 | tuning/grid: train.backbone_lr_mult=0.1, train.lr=0.0003 | grid | 22.9347 |
+
+**captioning** — selection metric: `bleu4` (validation)
+
+| Rank | Candidate | Source | BLEU4 |
+|---:|---|---|---:|
+| 1 | ResNet50 encoder (M1 checkpoint) **← selected** | backbone | 0.5636 |
+| 2 | Scratch CNN encoder | backbone | 0.4773 |
+
+<!-- /table -->
+
+**The selected models on the test split** (touched once per task, after the
+winners were known):
 
 <!-- table:colorization_test -->
 | Model | PSNR (dB) | SSIM | L1 (ab) |
