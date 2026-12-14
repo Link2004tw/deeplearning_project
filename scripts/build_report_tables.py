@@ -279,6 +279,33 @@ def readme_m2_table() -> str:
     return "\n".join(lines)
 
 
+def final_candidates_table() -> str:
+    """Every candidate of both tasks, ranked by its validation metric."""
+    from src.tuning.selection import TASKS, collect_candidates, select_winner
+
+    lines: List[str] = []
+    for task, spec in TASKS.items():
+        metric = spec["metric"]
+        candidates = collect_candidates(task)
+        lines.append(f"**{task}** — selection metric: `{metric}` (validation)\n")
+        if not candidates:
+            lines.append("_no candidates yet_\n")
+            continue
+        winner = select_winner(candidates, task)
+        lines.append("| Rank | Candidate | Source | " + metric.upper() + " |")
+        lines.append("|---:|---|---|---:|")
+        for rank, candidate in enumerate(
+            sorted(candidates, key=lambda c: -c.value), start=1
+        ):
+            mark = " **← selected**" if candidate is winner else ""
+            lines.append(
+                f"| {rank} | {candidate.label}{mark} | {candidate.source} | "
+                f"{fmt(candidate.value, 4)} |"
+            )
+        lines.append("")
+    return "\n".join(lines)
+
+
 BUILDERS = {
     "colorization_val": colorization_val_table,
     "colorization_test": colorization_test_table,
@@ -290,6 +317,7 @@ BUILDERS = {
     "captioning_tuning_summary": lambda: tuning_summary_table("captioning"),
     "spike": spike_table,
     "readme_m2": readme_m2_table,
+    "final_candidates": final_candidates_table,
 }
 
 
