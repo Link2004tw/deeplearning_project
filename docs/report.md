@@ -88,6 +88,26 @@ Figures: `class_distribution.png`, `image_stats.png`, `caption_stats.png`,
 `augmentation_examples.png`, `sample_images.png` (all in `outputs/figures/`),
 numbers in `outputs/eda_summary.json`.
 
+![Sample images](../outputs/figures/sample_images.png)
+
+*The training split: a fine-grained set where the species differ in small
+details (bill, wing bars, eye stripe).*
+
+![Class distribution](../outputs/figures/class_distribution.png)
+
+*Nearly perfectly balanced: 29–30 images per class, so the accuracy numbers
+are not distorted by class imbalance.*
+
+![Caption statistics](../outputs/figures/caption_stats.png)
+
+*The captions are formulaic ("this bird has a …") and short — this is why the
+trivial "most frequent caption" baseline is so strong on CUB-200 (section
+11.6).*
+
+![Augmentation examples](../outputs/figures/augmentation_examples.png)
+
+*The geometric-only augmentation of the colorization task (ADR-0010).*
+
 ### 2.3 Split
 
 The M1 split is reused unchanged for both M2 tasks (ADR-0011): a stratified
@@ -244,6 +264,12 @@ to beat.
 <!-- table:colorization_val -->
 <!-- /table -->
 
+![Colorization samples](../outputs/figures/colorize_scratch_grid.png)
+
+*Grayscale input | our prediction | ground truth (the scratch encoder). The
+model adds the plumage colour, but it predicts the *expected* colour of the
+species, so the uncertain parts stay washed out.*
+
 ### 4.3 Task 2.2 — scratch vs. pretrained encoder
 
 | Setting | Scratch CNN encoder | ResNet50 encoder |
@@ -261,6 +287,27 @@ to beat.
 
 <!-- table:captioning_val -->
 <!-- /table -->
+
+![Generated captions](../outputs/figures/caption_resnet50_samples.png)
+
+*Our generated caption next to the ten reference captions of the same image.*
+
+### 4.4 Training curves
+
+Every run logs the training and validation loss plus the task metric; the
+figures below are written by the pipelines (`<run>_curves.png`).
+
+![Colorization curves](../outputs/figures/colorize_scratch_curves.png)
+
+*The scratch colorizer: the training loss falls smoothly while the validation
+PSNR fluctuates by ±1.5 dB — the reason the best-epoch selection carries a
+few tenths of a dB of noise (section 11.7).*
+
+![Captioning curves](../outputs/figures/caption_resnet50_curves.png)
+
+*The captioning decoder: the cross-entropy (smooth) and the BLEU-4 (noisy)
+of the same run — the two metrics disagree, which is why they have two
+different jobs (section 7.2).*
 
 ---
 
@@ -335,6 +382,13 @@ Each run logs the complete config (so any run can be reproduced from the UI),
 the per-epoch training/validation metrics, the best metric and its epoch, and
 the artifacts (the colorization grid figure every `artifact_every` epochs, the
 caption samples, the confusion matrices in M1).
+
+The runs are also **exported** (the requirement asks for screenshots *or*
+exports — an export is diffable and does not rot):
+`scripts/export_mlflow_runs.py` writes `docs/mlflow_runs.csv` (one row per
+run: experiment, run id, task tag, status, start time, duration, headline
+metric) and `docs/mlflow_runs.md` (the same content as a table per
+experiment).
 
 ---
 
@@ -446,6 +500,20 @@ builds the figures from the M1 checkpoints on the **validation** split:
 save block sat inside the row loop, so the figure contained only the first
 image. It is fixed (`src/visualization/gradcam_report.py`) and the figures
 above are regenerated.*
+
+![Grad-CAM comparison](../outputs/figures/gradcam_comparison.png)
+
+*The two M1 encoders on the same four validation images: the input, then the
+scratch CNN's heat map, then the ResNet50's.*
+
+![Grad-CAM ResNet50](../outputs/figures/gradcam_resnet50_reg.png)
+
+*ResNet50: the four most confident correct predictions (top) and the four
+most confident mistakes (bottom).*
+
+![Grad-CAM scratch CNN](../outputs/figures/gradcam_scratch_cnn.png)
+
+*The scratch CNN on the same protocol.*
 
 ---
 
