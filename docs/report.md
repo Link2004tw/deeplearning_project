@@ -248,8 +248,12 @@ to beat.
 | Encoder | M1 `scratch_cnn` (62.83 % val acc) | M1 `resnet50_reg` (83.00 % val acc) |
 | Encoder state | frozen | frozen |
 | Pooled vector | 512-d | 2048-d |
-| Decoder | LSTM, hidden 512, 1 layer | same |
+| Input size | 256×256 | 224×224 |
+| Decoder | LSTM, hidden 512, 1 layer, dropout 0.5 | same |
+| Training | 53,940 sequences, batch 64, max length 30 | same |
 | Optimizer | AdamW, lr 1e-3 (epoch 1: 5e-4 warm-up), wd 1e-4 | same |
+| Schedule | 2 warm-up epochs + cosine to 1e-5, 30 epochs | same |
+| Early stopping | monitor val cross-entropy, patience 8, min 5 epochs | same |
 | Best checkpoint | min validation CE (ADR-0019) | same |
 
 <!-- table:captioning_val -->

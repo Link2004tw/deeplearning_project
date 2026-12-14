@@ -1,13 +1,19 @@
-"""CaptionTrainer: standalone training loop for captioning (ADR-0012, ADR-0019).
+"""CaptionTrainer: standalone training loop for captioning (ADR-0012, ADR-0025).
 
 Like the colorization trainer this does not touch the M1 ``Trainer``; it
 copies only the machinery captioning needs.
 
-Selection rule: ``best.pt`` is the epoch with the **lowest validation
-cross-entropy**. BLEU-1..4 and ROUGE-L are computed on the validation set
-every epoch (generation is cheap because image embeddings are cached) and
-logged for curves, but they do not drive checkpoint selection - BLEU on ~600
-short captions is noisy, CE is not.
+Two different metrics play two different roles (ADR-0025):
+
+* the **early stopping** watches the validation cross-entropy - it is smooth
+  and a reliable overfitting signal;
+* the **checkpoint that is kept** (``best.pt``) follows the metric we report,
+  the validation BLEU-4 (``train.select_metric``). The two disagree by up to
+  0.12 BLEU-4 within one run, and a checkpoint selected by the cross-entropy
+  can score *below* the trivial "most frequent caption" baseline.
+
+BLEU-1..4, ROUGE-L and the length statistics are computed on the validation
+set every epoch (generation is cheap because the image embeddings are cached).
 """
 
 from __future__ import annotations
@@ -117,6 +123,21 @@ class CaptionTrainer:
         self.best_metric = -math.inf if self.monitor_mode == "max" else math.inf
         self.best_epoch = 0
         self.epochs_without_improvement = 0
+
+        # The checkpoint that is kept as ``best.pt`` can be selected by a
+        # different metric than the one that stops the training (ADR-0025):
+        # the early stopping watches the (smooth) cross-entropy, while the
+        # checkpoint that gets reported should be the best one of the metric
+        # we report (BLEU-4).
+        select_cfg = self.cfg.get("select_metric") or {}
+        if isinstance(select_cfg, str):
+            select_cfg = {"name": select_cfg}
+        self.select_name = str(select_cfg.get("name", self.monitor))
+        self.select_mode = str(select_cfg.get("mode", self.monitor_mode))
+        self.select_metric_value = (
+            -math.inf if self.select_mode == "max" else math.inf
+        )
+        self.select_best_epoch = 0
         self.history: Dict[str, List[float]] = {
             "train_loss": [],
             "val_loss": [],
@@ -346,6 +367,9 @@ class CaptionTrainer:
             "best_metric": self.best_metric,
             "best_epoch": self.best_epoch,
             "monitor": self.monitor,
+            "select_metric": self.select_name,
+            "select_metric_value": self.select_metric_value,
+            "select_best_epoch": self.select_best_epoch,
             "config": self.cfg,
             "metadata": {
                 **self.metadata,
@@ -353,6 +377,8 @@ class CaptionTrainer:
                 "bleu1": val_metrics.get("bleu1"),
                 "bleu4": val_metrics.get("bleu4"),
                 "rouge_l": val_metrics.get("rouge_l"),
+                "mean_generated_length": val_metrics.get("mean_generated_length"),
+                "brevity_penalty": val_metrics.get("brevity_penalty"),
                 "history": self.history,
             },
         }
@@ -423,6 +449,10 @@ class CaptionTrainer:
                     )
                 self.best_metric = checkpoint.get("best_metric", self.best_metric)
                 self.best_epoch = checkpoint.get("best_epoch", 0)
+                self.select_metric_value = checkpoint.get(
+                    "select_metric_value", self.select_metric_value
+                )
+                self.select_best_epoch = checkpoint.get("select_best_epoch", 0)
                 saved_history = (checkpoint.get("metadata") or {}).get("history")
                 if saved_history:
                     for key, values in saved_history.items():
@@ -467,17 +497,40 @@ class CaptionTrainer:
             self.history["lr"].append(learning_rate)
 
             monitor_value = val_metrics.get(self.monitor, val_metrics["loss"])
-            improved = self._is_improvement(monitor_value)
-            if improved:
+            previous_best = self.best_metric
+            if self._is_improvement(monitor_value):
                 self.best_metric = monitor_value
                 self.best_epoch = epoch
                 self.epochs_without_improvement = 0
+            else:
+                self.epochs_without_improvement += 1
+
+            # "best.pt" follows the *selection* metric, which may differ from
+            # the early-stopping monitor (ADR-0025). When the selection metric
+            # is not available (no image loader -> no BLEU), the monitor is
+            # used instead.
+            select_value = val_metrics.get(self.select_name)
+            select_fallback = select_value is None or (
+                isinstance(select_value, float) and math.isnan(select_value)
+            )
+            if select_fallback:
+                select_value = monitor_value
+                select_mode = self.monitor_mode
+                reference = previous_best
+            else:
+                select_mode = self.select_mode
+                reference = self.select_metric_value
+            if select_mode == "max":
+                select_improved = select_value > reference
+            else:
+                select_improved = select_value < reference
+            if select_improved:
+                self.select_metric_value = select_value
+                self.select_best_epoch = epoch
                 self._save_checkpoint(
                     self.output_dir / "best.pt",
                     self._checkpoint_payload(epoch, val_metrics),
                 )
-            else:
-                self.epochs_without_improvement += 1
 
             self._save_checkpoint(
                 self.output_dir / "last.pt",

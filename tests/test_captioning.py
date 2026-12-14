@@ -338,6 +338,101 @@ def test_caption_trainer_selects_lowest_val_loss(tmp_path):
     assert checkpoint["val_loss"] == pytest.approx(min(history["val_loss"]), rel=1e-6)
 
 
+def test_caption_trainer_selects_by_the_configured_selection_metric(tmp_path):
+    """ADR-0025: the reported checkpoint follows the reported metric."""
+    vocab = Vocabulary(min_freq=1)
+    vocab.build(["a bird is brown", "a red bird", "a blue bird"])
+    model = build_captioning_model(
+        vocab_size=len(vocab),
+        encoder_name="scratch_cnn",
+        encoder_feature_dim=8,
+        encoder_kwargs={"feature_dim": 8},
+        decoder_kwargs={"embed_dim": 16, "hidden_dim": 32},
+        verbose=False,
+    )
+    references = [["a bird is brown", "a red bird"], ["a blue bird"]]
+    trainer = CaptionTrainer(
+        model,
+        _FakeCaptionLoader(vocab_size=len(vocab)),
+        _FakeCaptionLoader(vocab_size=len(vocab)),
+        {
+            "epochs": 3,
+            "run_name": "unit",
+            "output_dir": str(tmp_path / "caption"),
+            "optimizer": "adam",
+            "lr": 1e-3,
+            "scheduler": "none",
+            "progress": False,
+            # The early stopping watches the loss, the checkpoint follows BLEU.
+            "early_stopping": {"monitor": "val_loss", "mode": "min", "patience": 5},
+            "select_metric": {"name": "bleu4", "mode": "max"},
+        },
+        vocab=vocab,
+        image_loader=_FakeCaptionLoader(batches=1, batch_size=2, vocab_size=len(vocab)),
+        references_per_image=references,
+    )
+    history = trainer.fit()
+    checkpoint = torch.load(
+        tmp_path / "caption" / "best.pt", map_location="cpu", weights_only=False
+    )
+    assert checkpoint["select_metric"] == "bleu4"
+    assert checkpoint["epoch"] == trainer.select_best_epoch
+    # The kept checkpoint is the epoch with the best BLEU-4, not the lowest loss.
+    best_bleu = max(history["bleu4"])
+    assert checkpoint["metadata"]["bleu4"] == pytest.approx(best_bleu, rel=1e-6)
+    # ... and the early stopping still follows the loss.
+    assert trainer.best_metric == pytest.approx(min(history["val_loss"]), rel=1e-6)
+
+
+def test_caption_trainer_falls_back_to_the_monitor_without_generation_metrics(tmp_path):
+    """Without an image loader there is no BLEU - the loss selects the checkpoint."""
+    vocab = Vocabulary(min_freq=1)
+    vocab.build(["a bird is brown"])
+    model = build_captioning_model(
+        vocab_size=len(vocab),
+        encoder_name="scratch_cnn",
+        encoder_feature_dim=8,
+        encoder_kwargs={"feature_dim": 8},
+        decoder_kwargs={"embed_dim": 16, "hidden_dim": 32},
+        verbose=False,
+    )
+    trainer = CaptionTrainer(
+        model,
+        _FakeCaptionLoader(vocab_size=len(vocab)),
+        _FakeCaptionLoader(vocab_size=len(vocab)),
+        {
+            "epochs": 3,
+            "run_name": "unit",
+            "output_dir": str(tmp_path / "caption"),
+            "optimizer": "adam",
+            "lr": 1e-3,
+            "scheduler": "none",
+            "progress": False,
+            "select_metric": {"name": "bleu4", "mode": "max"},
+        },
+        vocab=vocab,
+    )
+    history = trainer.fit()
+    checkpoint = torch.load(
+        tmp_path / "caption" / "best.pt", map_location="cpu", weights_only=False
+    )
+    assert checkpoint["val_loss"] == pytest.approx(min(history["val_loss"]), rel=1e-6)
+
+
+def test_length_diagnostics_expose_the_brevity_penalty():
+    """Short captions must be visible in the reported diagnostics."""
+    from src.evaluation.captioning import length_diagnostics
+
+    references = [["a bird with a long red tail"]] * 2
+    diagnostics = length_diagnostics(references, ["a bird", "a bird"])
+    assert diagnostics["mean_generated_length"] == pytest.approx(2.0)
+    assert diagnostics["mean_reference_length"] == pytest.approx(7.0)
+    assert diagnostics["brevity_penalty"] < 1.0
+
+    long_enough = length_diagnostics(references, ["a bird with a long red tail"] * 2)
+    assert long_enough["brevity_penalty"] == pytest.approx(1.0)
+
+
 def test_caption_trainer_resumes_from_checkpoint(tmp_path):
     """An interrupted run continues instead of restarting (see the runner)."""
     vocab = Vocabulary(min_freq=1)
