@@ -3,6 +3,9 @@
 # Full-budget trials (ADR-0002). The frozen encoder makes these trials cheap:
 # only the LSTM decoder is trained.
 #
+# The grid has 6 cells: decoder learning rate x hidden width. The number of
+# LSTM layers and the weight decay stay at the base config's values.
+#
 # Run: python -m src.cli tune --task captioning --config configs/tuning_captioning_grid.yaml
 base_config: configs/captioning_resnet50.yaml
 
@@ -17,17 +20,8 @@ search:
 
 search_space:
   train.lr:
-    type: float
-    low: 0.0001
-    high: 0.003
-    step: 0.0001
-    log: true
+    type: categorical
+    values: [0.0003, 0.001, 0.003]
   model.decoder_kwargs.hidden_dim:
     type: categorical
     values: [256, 512]
-  model.decoder_kwargs.num_layers:
-    type: categorical
-    values: [1, 2]
-  train.weight_decay:
-    type: categorical
-    values: [0.0001, 0.001]

@@ -9,24 +9,13 @@ budget:
 
 search:
   method: grid
-  n_trials: null    # null = run the whole grid
+  n_trials: null    # null = run the whole grid (6 cells)
   output_dir: outputs/tuning
 
 search_space:
   train.lr:
-    type: float
-    low: 0.0001
-    high: 0.01
-    step: 0.0005
-    log: true
+    type: categorical
+    values: [0.0005, 0.002, 0.005]
   data.batch_size:
     type: categorical
     values: [32, 64]
-  train.weight_decay:
-    type: float
-    low: 0.0
-    high: 0.001
-    step: 0.0005
-  train.optimizer:
-    type: categorical
-    values: ["adam", "sgd"]

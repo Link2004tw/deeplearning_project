@@ -353,8 +353,15 @@ def cmd_tune_colorization(args):
 
     def build_and_train(trial_cfg):
         trial_cfg = copy.deepcopy(trial_cfg)
-        trial_cfg.setdefault("run_name", base_cfg.get("run_name", "colorize_trial"))
-        trial_cfg.setdefault("tracking", {})["backend"] = "none"
+        # Every trial gets its own run name, checkpoint directory and tracked
+        # run, so the trials cannot overwrite each other.
+        trial_cfg["run_name"] = (
+            f"{base_cfg.get('run_name', 'colorize')}_{method}_t{counter['n']}"
+        )
+        trial_cfg.setdefault("train", {})["output_dir"] = (
+            Path("outputs/checkpoints") / trial_cfg["run_name"]
+        )
+        counter["n"] += 1
         result = pipeline.train(trial_cfg, device=str(device))
         metrics = result["metrics"]
         return {
@@ -365,6 +372,7 @@ def cmd_tune_colorization(args):
 
     search_cfg = cfg.get("search") or {}
     method = search_cfg.get("method", "grid")
+    counter = {"n": 0}
     output_dir = search_cfg.get("output_dir", "outputs/tuning/colorization")
     if method == "grid":
         searcher = GridSearcher(search_space, tracker)
@@ -377,7 +385,7 @@ def cmd_tune_colorization(args):
         )
     else:
         searcher = RandomSearcher(search_space, tracker, seed=search_cfg.get("seed", 42))
-        n_trials = search_cfg.get("n_trials", 20)
+        n_trials = search_cfg.get("n_trials", 6)
         results = searcher.run(
             base_cfg,
             build_and_train,
@@ -402,8 +410,15 @@ def cmd_tune_captioning(args):
 
     def build_and_train(trial_cfg):
         trial_cfg = copy.deepcopy(trial_cfg)
-        trial_cfg.setdefault("run_name", base_cfg.get("run_name", "caption_trial"))
-        trial_cfg.setdefault("tracking", {})["backend"] = "none"
+        # Every trial gets its own run name, checkpoint directory and tracked
+        # run, so the trials cannot overwrite each other.
+        trial_cfg["run_name"] = (
+            f"{base_cfg.get('run_name', 'caption')}_{method}_t{counter['n']}"
+        )
+        trial_cfg.setdefault("train", {})["output_dir"] = (
+            Path("outputs/checkpoints") / trial_cfg["run_name"]
+        )
+        counter["n"] += 1
         result = pipeline.train(trial_cfg, device=str(device))
         metrics = result["metrics"]
         return {
@@ -414,6 +429,7 @@ def cmd_tune_captioning(args):
 
     search_cfg = cfg.get("search") or {}
     method = search_cfg.get("method", "grid")
+    counter = {"n": 0}
     output_dir = search_cfg.get("output_dir", "outputs/tuning/captioning")
     if method == "grid":
         searcher = GridSearcher(search_space, tracker)
@@ -426,7 +442,7 @@ def cmd_tune_captioning(args):
         )
     else:
         searcher = RandomSearcher(search_space, tracker, seed=search_cfg.get("seed", 42))
-        n_trials = search_cfg.get("n_trials", 20)
+        n_trials = search_cfg.get("n_trials", 6)
         results = searcher.run(
             base_cfg,
             build_and_train,
@@ -573,8 +589,9 @@ def _apply_overrides(cfg: dict, args) -> None:
     if getattr(args, "run_name", None):
         train_cfg["run_name"] = args.run_name
         cfg["run_name"] = args.run_name
-        output_dir = Path(train_cfg.get("output_dir", Path("outputs/checkpoints") / args.run_name))
-        train_cfg["output_dir"] = output_dir
+        # A new run name means a new output directory, otherwise the run would
+        # overwrite the checkpoints of the config's original run.
+        train_cfg["output_dir"] = Path("outputs/checkpoints") / args.run_name
 
 
 def main():
