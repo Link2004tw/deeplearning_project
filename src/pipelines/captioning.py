@@ -113,6 +113,16 @@ def train(
         resume_from=str(trainer.output_dir / "last.pt") if resume else None
     )
 
+    # Evaluate the *selected* model: the best checkpoint (lowest validation
+    # cross-entropy, ADR-0019), not the weights of the last epoch.
+    best_path = Path(trainer.output_dir) / "best.pt"
+    if best_path.exists():
+        state = torch.load(best_path, map_location=dev, weights_only=False)
+        model.load_state_dict(state["model_state_dict"])
+        metrics_best_epoch = float(state.get("epoch", 0))
+    else:
+        metrics_best_epoch = 0.0
+
     metrics = evaluate_captioning(
         model,
         meta["image_loaders"]["val"],
@@ -121,6 +131,7 @@ def train(
         device=dev,
         max_len=meta["max_len"],
     )
+    metrics["best_epoch"] = metrics_best_epoch
 
     # Trivial baseline ("most frequent training caption") next to the model.
     baseline_caption = most_frequent_caption(meta.get("train_references", []))

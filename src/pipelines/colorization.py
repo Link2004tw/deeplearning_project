@@ -115,12 +115,25 @@ def train(
         resume_from=str(trainer.output_dir / "last.pt") if resume else None
     )
 
-    metrics = evaluate_colorization(
-        model,
-        val_loader,
-        dev,
-        ab_weights=meta["ab_weights"],
-        bins=meta["rebalance_bins"],
+    # Evaluate the *selected* model: the best checkpoint (max validation PSNR,
+    # ADR-0014), not the weights of the last epoch.
+    metrics: Dict[str, Any] = {}
+    best_path = Path(trainer.output_dir) / "best.pt"
+    if best_path.exists():
+        state = torch.load(best_path, map_location=dev, weights_only=False)
+        model.load_state_dict(state["model_state_dict"])
+        metrics["best_epoch"] = float(state.get("epoch", 0))
+    else:
+        metrics["best_epoch"] = 0.0
+
+    metrics.update(
+        evaluate_colorization(
+            model,
+            val_loader,
+            dev,
+            ab_weights=meta["ab_weights"],
+            bins=meta["rebalance_bins"],
+        )
     )
     baseline = grayscale_baseline_metrics(val_loader, dev)
     metrics["grayscale_baseline_psnr"] = baseline["psnr"]
