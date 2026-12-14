@@ -214,6 +214,51 @@ def extract_embeddings(
     return torch.cat(chunks, dim=0) if chunks else torch.zeros(0, 0)
 
 
+@torch.no_grad()
+def extract_feature_maps(
+    encoder,
+    hf_dataset,
+    indices: Sequence[int],
+    image_size: int,
+    device,
+    batch_size: int = 32,
+    num_workers: int = 2,
+) -> torch.Tensor:
+    """Run the frozen encoder over a split and return ``[N, C, H, W]`` maps.
+
+    The attention decoder (ADR-0027) reads the encoder's **spatial** feature
+    map instead of its pooled vector, so the cache has to hold the map. The
+    maps are stored in half precision: the encoder is frozen, so no precision
+    is lost by the decoder's own float32 arithmetic, and the cache stays a
+    quarter of the size it would be in float32.
+    """
+    encoder.eval()
+    encoder.to(device)
+    transform = get_test_transform(image_size)
+    dataset = ImageOnlyDataset(hf_dataset, indices, transform)
+    loader = DataLoader(
+        dataset,
+        batch_size=batch_size,
+        shuffle=False,
+        num_workers=num_workers,
+        pin_memory=torch.cuda.is_available(),
+    )
+    chunks: List[torch.Tensor] = []
+    for images in loader:
+        images = images.to(device, non_blocking=True)
+        maps = encoder.feature_maps(images)
+        if not maps:
+            raise ValueError("The captioning encoder returned no feature maps.")
+        feature_map = maps[-1]
+        if feature_map.dim() != 4:
+            raise ValueError(
+                "The captioning encoder must return 4D feature maps [B, C, H, W]; "
+                f"got shape {tuple(feature_map.shape)}"
+            )
+        chunks.append(feature_map.half().cpu())
+    return torch.cat(chunks, dim=0) if chunks else torch.zeros(0, 0, 0, 0)
+
+
 def load_or_build_embeddings(
     encoder,
     hf_dataset,
@@ -260,6 +305,83 @@ def load_or_build_embeddings(
     return embeddings, False
 
 
+def _spatial_cache_key(
+    encoder_name: str,
+    checkpoint: Optional[str],
+    image_size: int,
+    split: str,
+    indices: Sequence[int],
+) -> str:
+    """Cache key of the *spatial* feature maps.
+
+    The key carries the kind ("spatial"), so the pooled-vector cache of the
+    round-1 runs and the feature-map cache of the attention runs can never be
+    mixed up.
+    """
+    payload = json.dumps(
+        {
+            "kind": "spatial",
+            "encoder": encoder_name,
+            "checkpoint": checkpoint,
+            "image_size": image_size,
+            "split": split,
+            "n_indices": len(indices),
+            "index_hash": hashlib.sha1(
+                ",".join(str(int(i)) for i in indices).encode()
+            ).hexdigest()[:12],
+        },
+        sort_keys=True,
+    )
+    return hashlib.sha1(payload.encode()).hexdigest()[:12]
+
+
+def load_or_build_feature_maps(
+    encoder,
+    hf_dataset,
+    indices: Sequence[int],
+    encoder_name: str,
+    checkpoint: Optional[str],
+    image_size: int,
+    device,
+    cache_dir: str = "outputs/cache/captioning",
+    batch_size: int = 32,
+    num_workers: int = 2,
+) -> Tuple[torch.Tensor, bool]:
+    """Return ``(feature_maps, from_cache)`` for a split.
+
+    The feature maps are the attention decoder's input (ADR-0027); they are
+    cached exactly like the pooled embeddings, so every trial of the attention
+    search reuses one encoder pass.
+    """
+    key = _spatial_cache_key(encoder_name, checkpoint, image_size, "split", indices)
+    path = Path(cache_dir) / f"featuremaps_{encoder_name}_{key}.pt"
+    if path.exists():
+        payload = torch.load(path, map_location="cpu", weights_only=False)
+        return payload["feature_maps"], True
+
+    feature_maps = extract_feature_maps(
+        encoder,
+        hf_dataset,
+        indices,
+        image_size=image_size,
+        device=device,
+        batch_size=batch_size,
+        num_workers=num_workers,
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    torch.save(
+        {
+            "feature_maps": feature_maps,
+            "indices": list(map(int, indices)),
+            "encoder": encoder_name,
+            "checkpoint": checkpoint,
+            "image_size": image_size,
+        },
+        path,
+    )
+    return feature_maps, False
+
+
 def caption_collate(batch):
     """Collate ``(embedding, token_ids)`` samples, padding the token sequences.
 
@@ -288,17 +410,26 @@ def build_captioning_dataloaders(cfg: Dict):
         cfg: the ``data:`` section of the YAML. Keys: ``root``, ``image_size``,
             ``batch_size``, ``num_workers``, ``val_split``, ``seed``,
             ``subset``, ``max_len``, ``min_freq``, ``encoder``,
-            ``encoder_checkpoint``, ``cache_dir``.
+            ``encoder_checkpoint``, ``cache_dir``, ``features``.
 
     Returns:
         ``(train_loader, val_loader, test_loader, meta)``. Batches are
         ``(embedding[D], token_ids[T])``. ``meta`` additionally carries the
         vocabulary, the image-level loaders used for generation metrics and
         the embedding dimension.
+
+    ``features: spatial`` swaps the pooled embedding for the encoder's
+    feature map, which the attention decoder needs (ADR-0027). The batches
+    are then ``(map[C, H, W], token_ids[T])``.
     """
     train_data, test_data = load_data(cfg.get("root", "data/cub"))
     size = int(cfg.get("image_size", 224))
     max_len = int(cfg.get("max_len", 30))
+    feature_kind = str(cfg.get("features", "pooled")).lower()
+    if feature_kind not in {"pooled", "spatial"}:
+        raise ValueError(
+            f"Unknown data.features '{feature_kind}'. Use 'pooled' or 'spatial'."
+        )
 
     labels = list(train_data["label"])
     train_idx, val_idx = make_split(
@@ -330,7 +461,10 @@ def build_captioning_dataloaders(cfg: Dict):
     embedding_batch_size = int(cfg.get("embedding_batch_size", 32))
     num_workers = int(cfg.get("num_workers", 2))
 
-    train_embeddings, _ = load_or_build_embeddings(
+    loader_fn = (
+        load_or_build_feature_maps if feature_kind == "spatial" else load_or_build_embeddings
+    )
+    train_features, _ = loader_fn(
         encoder,
         train_data,
         train_idx,
@@ -342,7 +476,7 @@ def build_captioning_dataloaders(cfg: Dict):
         batch_size=embedding_batch_size,
         num_workers=num_workers,
     )
-    val_embeddings, _ = load_or_build_embeddings(
+    val_features, _ = loader_fn(
         encoder,
         train_data,
         val_idx,
@@ -354,7 +488,7 @@ def build_captioning_dataloaders(cfg: Dict):
         batch_size=embedding_batch_size,
         num_workers=num_workers,
     )
-    test_embeddings, _ = load_or_build_embeddings(
+    test_features, _ = loader_fn(
         encoder,
         test_data,
         range(len(test_data)),
@@ -371,12 +505,12 @@ def build_captioning_dataloaders(cfg: Dict):
         train_data, train_idx, min_freq=int(cfg.get("min_freq", 3))
     )
 
-    train_ds = CaptionPairDataset(train_embeddings, train_idx, train_data, vocab, max_len)
-    val_ds = CaptionPairDataset(val_embeddings, val_idx, train_data, vocab, max_len)
-    test_ds = CaptionPairDataset(test_embeddings, range(len(test_data)), test_data, vocab, max_len)
+    train_ds = CaptionPairDataset(train_features, train_idx, train_data, vocab, max_len)
+    val_ds = CaptionPairDataset(val_features, val_idx, train_data, vocab, max_len)
+    test_ds = CaptionPairDataset(test_features, range(len(test_data)), test_data, vocab, max_len)
 
-    val_image_ds = CaptionImageDataset(val_embeddings, val_idx)
-    test_image_ds = CaptionImageDataset(test_embeddings, range(len(test_data)))
+    val_image_ds = CaptionImageDataset(val_features, val_idx)
+    test_image_ds = CaptionImageDataset(test_features, range(len(test_data)))
 
     bs = int(cfg.get("batch_size", 64))
     pin = torch.cuda.is_available()
@@ -400,12 +534,19 @@ def build_captioning_dataloaders(cfg: Dict):
     # The training captions are needed for the trivial "most frequent caption"
     # baseline the evaluation reports next to the model.
     train_references = [image_captions(train_data[index]) for index in train_idx]
+    feature_shape = (
+        tuple(int(v) for v in train_features.shape[1:])
+        if train_features.dim() > 1
+        else ()
+    )
     meta = {
         "vocab": vocab,
         "vocab_size": len(vocab),
         "image_size": size,
         "max_len": max_len,
-        "embedding_dim": int(train_embeddings.shape[1]) if train_embeddings.numel() else 0,
+        "embedding_dim": int(train_features.shape[1]) if train_features.numel() else 0,
+        "feature_kind": feature_kind,
+        "feature_shape": feature_shape,
         "encoder": encoder_name,
         "encoder_checkpoint": checkpoint,
         "num_classes": len(class_names),

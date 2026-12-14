@@ -49,6 +49,38 @@ TASKS: Dict[str, Dict] = {
     },
 }
 
+# The improvement round (ADR-0027): additional candidates that are trained
+# after the first test evaluation and ranked by the same validation metric.
+# They compete with the round-1 candidates, so the winner of the whole study
+# is the best model on the **validation** split - the test split still plays
+# no part in the selection.
+IMPROVEMENT_ROUNDS: Dict[str, List[Dict[str, str]]] = {
+    "colorization": [
+        {
+            "name": "scratch-search",
+            "tuning_dir": "outputs/tuning/colorization_scratch",
+            "base_run": "colorize_scratch",
+        },
+        {
+            "name": "variants",
+            "tuning_dir": "outputs/tuning/colorization_variants",
+            "base_run": "colorize_variants",
+        },
+    ],
+    "captioning": [
+        {
+            "name": "attention",
+            "tuning_dir": "outputs/tuning/captioning_attention",
+            "base_run": "caption_attention",
+        },
+        {
+            "name": "label-smoothing",
+            "tuning_dir": "outputs/tuning/captioning_labelsmooth",
+            "base_run": "caption_ls",
+        },
+    ],
+}
+
 
 @dataclass
 class Candidate:
@@ -88,8 +120,20 @@ def collect_candidates(
     task: str,
     metrics_dir: Path = METRICS_DIR,
     tuning_dir: Path = TUNING_DIR,
+    include_rounds: bool = True,
+    rounds: Optional[List[Dict[str, str]]] = None,
 ) -> List[Candidate]:
-    """All candidates of a task with their validation metric."""
+    """All candidates of a task with their validation metric.
+
+    Args:
+        task: ``"colorization"`` or ``"captioning"``.
+        metrics_dir: where the run metrics live.
+        tuning_dir: where the round-1 trial CSVs live.
+        include_rounds: also collect the candidates of the improvement round
+            (ADR-0027).
+        rounds: the improvement rounds to collect; defaults to
+            ``IMPROVEMENT_ROUNDS[task]``.
+    """
     spec = TASKS[task]
     metric = spec["metric"]
     candidates: List[Candidate] = []
@@ -109,8 +153,42 @@ def collect_candidates(
             )
         )
 
+    candidates.extend(
+        _collect_trials(task, Path(tuning_dir) / task, metric, spec["base_run"])
+    )
+
+    if include_rounds:
+        if rounds is None:
+            rounds = IMPROVEMENT_ROUNDS.get(task, [])
+        for round_spec in rounds:
+            round_dir = Path(round_spec["tuning_dir"])
+            if not round_dir.is_absolute():
+                round_dir = ROOT / round_dir
+            candidates.extend(
+                _collect_trials(
+                    task,
+                    round_dir,
+                    metric,
+                    round_spec["base_run"],
+                    source=f"improvement:{round_spec['name']}",
+                    label_prefix=f"improvement/{round_spec['name']}",
+                )
+            )
+    return candidates
+
+
+def _collect_trials(
+    task: str,
+    tuning_dir: Path,
+    metric: str,
+    base_run: str,
+    source: Optional[str] = None,
+    label_prefix: Optional[str] = None,
+) -> List[Candidate]:
+    """The candidates of the grid and the random search in one directory."""
+    candidates: List[Candidate] = []
     for method in ("grid", "random"):
-        path = Path(tuning_dir) / task / f"{method}_search_trials.csv"
+        path = Path(tuning_dir) / f"{method}_search_trials.csv"
         for row in _read_trials(path):
             if metric not in row or row[metric] in ("", None):
                 continue
@@ -120,16 +198,17 @@ def collect_candidates(
                 params = {"params": row.get("params", "")}
             pretty = ", ".join(f"{k}={v}" for k, v in sorted(params.items()))
             trial_id = row.get("trial_id", "0")
+            prefix = label_prefix or f"tuning/{method}"
             candidates.append(
                 Candidate(
                     task=task,
-                    label=f"tuning/{method}: {pretty}" if pretty else f"tuning/{method}",
+                    label=f"{prefix}: {pretty}" if pretty else prefix,
                     metric=metric,
                     value=float(row[metric]),
                     checkpoint=(
-                        f"outputs/checkpoints/{spec['base_run']}_{method}_t{trial_id}/best.pt"
+                        f"outputs/checkpoints/{base_run}_{method}_t{trial_id}/best.pt"
                     ),
-                    source=method,
+                    source=source or method,
                     params=params,
                 )
             )

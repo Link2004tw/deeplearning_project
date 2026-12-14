@@ -379,6 +379,104 @@ def selection_noise_table() -> str:
     return "\n".join(lines).rstrip()
 
 
+def improvement_round_table() -> str:
+    """The candidates of the improvement round, ranked on validation.
+
+    The improvement round (ADR-0027) adds candidates after the first test
+    evaluation. They are ranked against the round-1 candidates on the
+    **validation** split only - the test split plays no part here.
+    """
+    from src.tuning.selection import TASKS, collect_candidates, select_winner
+
+    lines: List[str] = []
+    for task, spec in TASKS.items():
+        metric = spec["metric"]
+        candidates = collect_candidates(task)
+        round1 = [c for c in candidates if not c.source.startswith("improvement:")]
+        improvement = [c for c in candidates if c.source.startswith("improvement:")]
+        lines.append(f"**{task}** — selection metric: `{metric}` (validation)\n")
+        if not improvement:
+            lines.append("_the improvement round has not run yet_\n")
+            continue
+        best_round1 = select_winner(round1, task) if round1 else None
+        if best_round1:
+            lines.append(
+                f"| Candidate | Round | {metric.upper()} | Δ vs. round 1 |"
+            )
+            lines.append("|---|---|---:|---:|")
+            lines.append(
+                f"| {best_round1.label} | round 1 (best) | "
+                f"{fmt(best_round1.value, 4)} | - |"
+            )
+            for candidate in sorted(improvement, key=lambda c: -c.value):
+                delta = candidate.value - best_round1.value
+                lines.append(
+                    f"| {candidate.label} | improvement | "
+                    f"{fmt(candidate.value, 4)} | {delta:+.4f} |"
+                )
+            lines.append("")
+    return "\n".join(lines).rstrip()
+
+
+def second_test_evaluation_table() -> str:
+    """The first and the second test evaluation of each task (ADR-0027).
+
+    The first evaluation belongs to the round-1 winner, the second one to the
+    winner of the whole study (round 1 + improvement round). Both are shown,
+    because the second evaluation happened *after* the first one had been
+    seen - the disclosure that goes with it is in the text.
+    """
+    lines: List[str] = []
+
+    color1 = load_metrics("final_colorization_test_round1")
+    color2 = load_metrics("final_colorization_test")
+    lines.append("**Task 2.1 — colorization (test split)**\n")
+    lines.append("| Evaluation | Model | PSNR (dB) | SSIM | L1 (ab) |")
+    lines.append("|---|---|---:|---:|---:|")
+    if color1:
+        payload = load_payload("final_colorization_test_round1") or {}
+        lines.append(
+            f"| 1st (round 1) | {payload.get('run_name', 'the round-1 winner')} | "
+            f"{fmt(color1.get('psnr'), 2)} | {fmt(color1.get('ssim'))} | "
+            f"{fmt(color1.get('l1_ab'))} |"
+        )
+    if color2:
+        payload = load_payload("final_colorization_test") or {}
+        lines.append(
+            f"| **2nd (after the improvement round)** | "
+            f"**{payload.get('run_name', 'the final winner')}** | "
+            f"**{fmt(color2.get('psnr'), 2)}** | **{fmt(color2.get('ssim'))}** | "
+            f"**{fmt(color2.get('l1_ab'))}** |"
+        )
+    lines.append("")
+
+    caption1 = load_metrics("final_captioning_test_round1")
+    caption2 = load_metrics("final_captioning_test")
+    lines.append("**Task 2.2 — captioning (test split)**\n")
+    lines.append("| Evaluation | Model | BLEU-1 | BLEU-2 | BLEU-3 | BLEU-4 | ROUGE-L |")
+    lines.append("|---|---|---:|---:|---:|---:|---:|")
+    for label, metrics, payload_name in (
+        ("1st (round 1)", caption1, "final_captioning_test_round1"),
+        ("**2nd (after the improvement round)**", caption2, "final_captioning_test"),
+    ):
+        if not metrics:
+            continue
+        payload = load_payload(payload_name) or {}
+        name = payload.get("run_name", "the winner")
+        prefix = "**" if label.startswith("**") else ""
+        suffix = "**" if label.startswith("**") else ""
+        lines.append(
+            f"| {label} | {prefix}{name}{suffix} | "
+            f"{prefix}{fmt(metrics.get('bleu1'))}{suffix} | "
+            f"{prefix}{fmt(metrics.get('bleu2'))}{suffix} | "
+            f"{prefix}{fmt(metrics.get('bleu3'))}{suffix} | "
+            f"{prefix}{fmt(metrics.get('bleu4'))}{suffix} | "
+            f"{prefix}{fmt(metrics.get('rouge_l'))}{suffix} |"
+        )
+    lines.append("")
+    return "\n".join(lines).rstrip()
+
+
 BUILDERS = {
     "colorization_val": colorization_val_table,
     "colorization_test": colorization_test_table,
@@ -392,6 +490,8 @@ BUILDERS = {
     "readme_m2": readme_m2_table,
     "final_candidates": final_candidates_table,
     "selection_noise": selection_noise_table,
+    "improvement_round": improvement_round_table,
+    "second_test_evaluation": second_test_evaluation_table,
 }
 
 

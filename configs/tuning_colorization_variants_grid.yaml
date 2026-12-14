@@ -1,0 +1,23 @@
+# Improvement round (ADR-0027): colorization with a wider decoder and a longer
+# patience - grid.
+#
+# Full-budget trials (ADR-0002). The grid has 2 cells (the learning rate of
+# the round-1 winner and the one of the base config); the wider decoder and
+# the longer patience are in the base config.
+#
+# Run: python -m src.cli tune --task colorization --config configs/tuning_colorization_variants_grid.yaml
+base_config: configs/colorization_resnet50_variants.yaml
+
+budget:
+  epochs: null      # null = use the base config's epoch count (full budget)
+  subset: null      # null = full training split
+
+search:
+  method: grid
+  n_trials: null    # null = run the whole grid (2 cells)
+  output_dir: outputs/tuning/colorization_variants
+
+search_space:
+  train.lr:
+    type: categorical
+    values: [0.0003, 0.000577]

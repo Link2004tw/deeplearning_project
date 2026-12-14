@@ -13,6 +13,11 @@
 # The script is safe to run again: the re-run of the captioning backbones is
 # skipped when the log says the job finished, and the selection is rebuilt
 # from the artifacts every time.
+#
+# NOTE: this script belongs to the **round-1** pipeline and it *deletes and
+# retrains* the two captioning backbone runs (step 1). The improvement round
+# (ADR-0027) has its own script - `scripts/run_improvement_round.sh` - and it
+# must not be started with this one.
 
 set -eu
 cd "$(dirname "$0")/.."

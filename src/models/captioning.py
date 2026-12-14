@@ -8,7 +8,7 @@ cross-entropy; inference is greedy decoding (ADR-0018).
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 import torch
 import torch.nn as nn
@@ -366,8 +366,10 @@ def build_captioning_model(
     encoder_kwargs: Optional[Dict[str, Any]] = None,
     checkpoint: Optional[str] = None,
     decoder_kwargs: Optional[Dict[str, Any]] = None,
+    decoder_type: str = "lstm",
+    feature_shape: Optional[Sequence[int]] = None,
     verbose: bool = True,
-) -> CaptionModel:
+) -> nn.Module:
     """Build the captioning model.
 
     Args:
@@ -376,10 +378,29 @@ def build_captioning_model(
         encoder_feature_dim: width of the pooled encoder output.
         encoder_kwargs: extra kwargs for ``build_encoder``.
         checkpoint: M1 checkpoint whose encoder weights are loaded (ADR-0015).
-        decoder_kwargs: extra kwargs for ``CaptionDecoder``.
+        decoder_kwargs: extra kwargs for the decoder.
+        decoder_type: ``"lstm"`` (the round-1 decoder, ADR-0016) or
+            ``"lstm_attention"`` (the attention decoder of the improvement
+            round, ADR-0027).
+        feature_shape: ``(channels, height, width)`` of the encoder's feature
+            map; only the attention decoder needs it.
     """
     from .registry import build_encoder
     from .colorization import load_m1_encoder_weights
+
+    if str(decoder_type).lower() in {"lstm_attention", "attention"}:
+        from .captioning_attention import build_attention_captioning_model
+
+        return build_attention_captioning_model(
+            vocab_size=vocab_size,
+            encoder_name=encoder_name,
+            encoder_feature_dim=encoder_feature_dim,
+            encoder_kwargs=encoder_kwargs,
+            checkpoint=checkpoint,
+            decoder_kwargs=decoder_kwargs,
+            feature_shape=feature_shape,
+            verbose=verbose,
+        )
 
     encoder_kwargs = dict(encoder_kwargs or {})
     if encoder_name != "scratch_cnn":

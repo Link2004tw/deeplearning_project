@@ -41,7 +41,7 @@ Windows note: all configs use `num_workers: 0` to avoid worker-spawn memory erro
 
 ```powershell
 python -m src.cli evaluate --config configs/cls_scratch.yaml --checkpoint outputs/checkpoints/scratch_cnn/best.pt
-python -m src.cli evaluate --config configs/cls_resnet.yaml --checkpoint outputs/checkpoints/resnet18/best.pt
+python -m src.cli evaluate --config configs/cls_resnet50_reg.yaml --checkpoint outputs/checkpoints/resnet50_reg/best.pt
 ```
 
 Evaluation uses the test split and prints accuracy, top-5 accuracy, macro-F1, and per-class results. It writes `outputs/figures/test_confusion.png`.
@@ -49,7 +49,7 @@ Evaluation uses the test split and prints accuracy, top-5 accuracy, macro-F1, an
 ## Prediction
 
 ```powershell
-python -m src.cli predict --config configs/cls_resnet.yaml --checkpoint outputs/checkpoints/resnet18/best.pt --image path/to/image.jpg
+python -m src.cli predict --config configs/cls_resnet50_reg.yaml --checkpoint outputs/checkpoints/resnet50_reg/best.pt --image path/to/image.jpg
 ```
 
 Add `--gradcam` to generate a Grad-CAM overlay.
@@ -190,6 +190,42 @@ PYTHONPATH=. .venv/bin/python scripts/build_report_tables.py
 The runner resumes an interrupted run from `last.pt` and skips the jobs that
 already finished, so it can be started again after a crash.
 
+## The improvement round (ADR-0027)
+
+After the round-1 models had been selected and evaluated, four groups of
+additional candidates were trained: a captioning decoder with **spatial
+attention**, captioning with **label smoothing**, a colourisation search for
+the **scratch backbone**, and colourisation with a **wider decoder** and a
+longer early-stopping patience. Every trial uses the full budget (the full
+train split, the full 30 epochs).
+
+```bash
+# one stage at a time (or "all"); the runner resumes and skips finished jobs
+bash scripts/run_improvement_round.sh captioning_attention
+bash scripts/run_improvement_round.sh captioning_labelsmooth
+bash scripts/run_improvement_round.sh colorization_scratch
+bash scripts/run_improvement_round.sh colorization_variants
+
+# rank the new candidates against the round-1 ones - validation only
+PYTHONPATH=. .venv/bin/python scripts/select_improvement.py
+
+# re-select (all candidates, validation only) and evaluate the new winners
+# on the test split a second time - the first evaluation is archived, not
+# overwritten
+PYTHONPATH=. .venv/bin/python scripts/select_final_models.py
+bash scripts/run_final_evaluation.sh \
+    --colorization outputs/checkpoints/<new colorization winner>/best.pt \
+    --captioning   outputs/checkpoints/<new captioning winner>/best.pt
+
+PYTHONPATH=. .venv/bin/python scripts/build_report_tables.py
+PYTHONPATH=. .venv/bin/python scripts/export_report_pdf.py
+```
+
+The second test evaluation is **disclosed** in the report (§10.1): the
+selection stays on the validation split, but the decision to run the
+improvement round was informed by the first test evaluation, so the second
+number carries a small selection bias. Both numbers are reported.
+
 ## Milestone 2 Results
 
 <!-- table:readme_m2 -->
@@ -209,7 +245,9 @@ already finished, so it can be started again after a crash.
 this file.)*
 
 **The final models** (selected on the validation split only, then evaluated on
-the test split exactly once — ADR-0011):
+the test split — once for the round-1 winners and, after the improvement
+round, a second time for the final winners; both evaluations are reported —
+ADR-0011, ADR-0027):
 
 | Task | Winner | Configuration |
 |---|---|---|

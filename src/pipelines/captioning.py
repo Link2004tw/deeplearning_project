@@ -37,15 +37,17 @@ def _device(device: Optional[str] = None) -> torch.device:
     return torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
-def _model_from_config(cfg: Dict[str, Any], vocab_size: int, feature_dim: int, verbose: bool = True):
+def _model_from_config(cfg: Dict[str, Any], meta: Dict[str, Any], verbose: bool = True):
     model_cfg = cfg.get("model", {}) or {}
     return build_captioning_model(
-        vocab_size=vocab_size,
+        vocab_size=meta["vocab_size"],
         encoder_name=model_cfg.get("encoder", "resnet50"),
-        encoder_feature_dim=feature_dim,
+        encoder_feature_dim=meta.get("embedding_dim", 2048),
         encoder_kwargs=model_cfg.get("encoder_kwargs"),
         checkpoint=model_cfg.get("encoder_checkpoint"),
         decoder_kwargs=model_cfg.get("decoder_kwargs"),
+        decoder_type=str(model_cfg.get("decoder", "lstm")),
+        feature_shape=meta.get("feature_shape"),
         verbose=verbose,
     )
 
@@ -92,13 +94,14 @@ def train(
         f"vocab: {meta['vocab_size']} | embedding dim: {meta['embedding_dim']}"
     )
 
-    model = _model_from_config(cfg, meta["vocab_size"], meta["embedding_dim"]).to(dev)
+    model = _model_from_config(cfg, meta).to(dev)
 
     if tracker is None:
         tracker = build_tracker_from_config(cfg, task=TASK)
     if tracker is not None:
         tracker.log_params(cfg)
 
+    model_cfg = cfg.get("model", {}) or {}
     trainer = CaptionTrainer(
         model,
         train_loader,
@@ -109,8 +112,14 @@ def train(
             "image_size": meta["image_size"],
             "encoder": meta["encoder"],
             "encoder_checkpoint": meta["encoder_checkpoint"],
-            "encoder_kwargs": (cfg.get("model", {}) or {}).get("encoder_kwargs"),
-            "decoder_kwargs": (cfg.get("model", {}) or {}).get("decoder_kwargs"),
+            "encoder_kwargs": model_cfg.get("encoder_kwargs"),
+            "decoder_kwargs": model_cfg.get("decoder_kwargs"),
+            # The decoder type and the feature shape travel with the
+            # checkpoint, so a later evaluation rebuilds the same model
+            # (the attention decoder needs the map, ADR-0027).
+            "decoder": str(model_cfg.get("decoder", "lstm")),
+            "feature_kind": meta.get("feature_kind", "pooled"),
+            "feature_shape": list(meta.get("feature_shape") or ()),
             "embedding_dim": meta["embedding_dim"],
             "task": TASK,
         },
@@ -267,7 +276,7 @@ def evaluate(
     image_loader = meta["image_loaders"][split]
     references = meta["references"][split]
 
-    model = _model_from_config(cfg, meta["vocab_size"], meta["embedding_dim"], verbose=False).to(dev)
+    model = _model_from_config(cfg, meta, verbose=False).to(dev)
     load_state_dict(model, state, checkpoint)
 
     gen_cfg = dict(cfg.get("generation", {}) or {})
@@ -332,9 +341,7 @@ def predict(
     metadata = state.get("metadata", {}) or {}
 
     from src.data.captions import Vocabulary
-    from src.models import build_encoder
-    from src.models.captioning import CaptionDecoder, CaptionModel
-    from src.models.colorization import load_m1_encoder_weights
+    from src.models.captioning import build_captioning_model
 
     vocab = Vocabulary()
     vocab_itos = metadata.get("vocab")
@@ -345,20 +352,22 @@ def predict(
     model_cfg = cfg.get("model", {}) or {}
     encoder_name = metadata.get("encoder") or model_cfg.get("encoder", "resnet50")
     encoder_kwargs = dict(metadata.get("encoder_kwargs") or model_cfg.get("encoder_kwargs") or {})
-    if encoder_name != "scratch_cnn":
-        encoder_kwargs.setdefault("pretrained", False)
-    encoder = build_encoder(encoder_name, **encoder_kwargs)
     encoder_checkpoint = metadata.get("encoder_checkpoint") or model_cfg.get("encoder_checkpoint")
-    if encoder_checkpoint:
-        load_m1_encoder_weights(encoder, encoder_checkpoint, verbose=False)
-
     decoder_kwargs = dict(metadata.get("decoder_kwargs") or model_cfg.get("decoder_kwargs") or {})
-    decoder = CaptionDecoder(
+    feature_shape = metadata.get("feature_shape") or None
+    model = build_captioning_model(
         vocab_size=len(vocab),
-        image_feature_dim=int(metadata.get("embedding_dim", 0)) or 2048,
-        **decoder_kwargs,
-    )
-    model = CaptionModel(encoder, decoder, freeze_encoder=True).to(dev)
+        encoder_name=encoder_name,
+        encoder_feature_dim=int(metadata.get("embedding_dim", 0)) or 2048,
+        encoder_kwargs=encoder_kwargs,
+        checkpoint=encoder_checkpoint,
+        decoder_kwargs=decoder_kwargs,
+        # The attention decoder (ADR-0027) reads the encoder's feature map
+        # instead of its pooled vector; the checkpoint says which one it is.
+        decoder_type=str(metadata.get("decoder") or model_cfg.get("decoder", "lstm")),
+        feature_shape=feature_shape,
+        verbose=False,
+    ).to(dev)
     model.load_state_dict(state["model_state_dict"])
     model.eval()
 

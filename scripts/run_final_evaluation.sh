@@ -71,6 +71,21 @@ copy_if_present() {
   fi
 }
 
+# The improvement round (ADR-0027) evaluates the test split a second time.
+# The first evaluation is archived before it is overwritten, so the report can
+# show both numbers.
+archive_round1() {
+  if [ -f "$1" ] && [ ! -f "$2" ]; then
+    cp "$1" "$2"
+    echo "  $1 -> $2 (archived first test evaluation)"
+  fi
+}
+
+archive_round1 "outputs/metrics/final_colorization_test.json" \
+               "outputs/metrics/final_colorization_test_round1.json"
+archive_round1 "outputs/metrics/final_captioning_test.json" \
+               "outputs/metrics/final_captioning_test_round1.json"
+
 COLORIZATION_METRICS="outputs/metrics/$(basename "$(dirname "$COLORIZATION_CHECKPOINT")")_test.json"
 CAPTIONING_METRICS="outputs/metrics/$(basename "$(dirname "$CAPTIONING_CHECKPOINT")")_test.json"
 copy_if_present "$COLORIZATION_METRICS" "outputs/metrics/final_colorization_test.json"
