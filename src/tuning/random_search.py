@@ -8,7 +8,9 @@ from src.tuning.search_space import SearchSpace
 from src.tuning.compare import TrialResult
 from src.tuning.grid_search import (
     DEFAULT_METRIC_NAMES,
+    load_completed_trials,
     trial_fieldnames,
+    trial_signature,
     write_trial_row,
 )
 
@@ -53,13 +55,34 @@ class RandomSearcher:
 
         results = []
         # One handle for the whole run; each row is flushed immediately so a
-        # crash cannot lose finished trials.
-        with open(csv_path, "w", newline="") as f:
+        # crash cannot lose finished trials. Trials that already have a row
+        # (an earlier, interrupted run) are reused instead of repeated - the
+        # random sequence is drawn before the check, so it stays identical.
+        completed = load_completed_trials(csv_path)
+        mode = "a" if completed else "w"
+        with open(csv_path, mode, newline="") as f:
             writer = csv.DictWriter(f, fieldnames=fieldnames)
-            writer.writeheader()
+            if not completed:
+                writer.writeheader()
 
             for trial_id in range(n_trials):
                 trial_params = self.search_space.sample_config(self._rng)
+                signature = trial_signature(trial_params)
+                if signature in completed:
+                    row = completed[signature]
+                    metrics = {
+                        name: float(row.get(name) or 0.0) for name in metric_names
+                    }
+                    results.append(
+                        TrialResult(
+                            trial_id=trial_id,
+                            search_type="random",
+                            params=trial_params,
+                            metrics=metrics,
+                        )
+                    )
+                    continue
+
                 cfg = SearchSpace.apply_params(base_cfg, trial_params)
 
                 if self.tracker:

@@ -24,6 +24,7 @@ from tqdm.auto import tqdm
 
 from src.data.captions import EOS, EOS_IDX, PAD, PAD_IDX, SOS
 from src.evaluation.captioning import corpus_bleu_scores, rouge_l_multi
+from src.training.scheduler_utils import restore_scheduler_progress
 
 
 class _LinearWarmupScheduler:
@@ -414,7 +415,12 @@ class CaptionTrainer:
                 if checkpoint.get("optimizer_state_dict"):
                     self.optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
                 if self.scheduler is not None and checkpoint.get("scheduler_state_dict"):
-                    self.scheduler.load_state_dict(checkpoint["scheduler_state_dict"])
+                    # Only the progress is restored: the shape of the schedule
+                    # (T_max, eta_min, ...) stays under the control of this
+                    # run's config (see src/training/scheduler_utils.py).
+                    restore_scheduler_progress(
+                        self.scheduler, checkpoint["scheduler_state_dict"]
+                    )
                 self.best_metric = checkpoint.get("best_metric", self.best_metric)
                 self.best_epoch = checkpoint.get("best_epoch", 0)
                 saved_history = (checkpoint.get("metadata") or {}).get("history")
