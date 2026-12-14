@@ -348,6 +348,16 @@ caption samples, the confusion matrices in M1).
 | **ROUGE-L** | Longest-common-subsequence F-measure (hand-implemented, `src/evaluation/captioning.py`) | Rewards the *order* of the words. The literature (Forbes et al. 2019) finds ROUGE-L correlates best with human judgement. |
 | **Validation CE** | Masked cross-entropy of the teacher-forced decoder | The training objective; the checkpoint selection metric (ADR-0019). |
 
+**The selection metric and the reported metric do not coincide.** The
+captioning checkpoint is selected by the lowest validation cross-entropy, but
+the *generation* metric of that checkpoint is not the highest one of the run:
+the best-CE epoch (11) reached BLEU-4 0.480, while epoch 10 — with a
+cross-entropy only 0.0014 higher — reached BLEU-4 0.547. We keep the CE-based
+selection (it is the training objective, it is computed on every caption of
+the split, and it is far less noisy than a corpus BLEU over 600 greedy
+decodes) and report the BLEU of the *selected* checkpoint. Switching to "best
+BLEU" would be selecting on the test-like quantity we want to report.
+
 ---
 
 ## 8. Explainability (M1)
@@ -527,6 +537,13 @@ runner therefore runs **one job at a time**.
 * **The test split is evaluated once.** Any remaining error budget in the
   selection is therefore not measurable — the validation split was used for
   everything.
+* **The validation metric of the colorizer is noisy.** At lr 3e-4 the
+  validation PSNR moves by ±1.5 dB from epoch to epoch (e.g. 22.9 → 20.1 →
+  22.7) while the training loss falls smoothly. The scratch run's best epoch
+  (16) and its last epoch (24) differ by 0.5 dB, so "best epoch" is partly a
+  maximum over noisy snapshots. Every configuration in the tuning protocol is
+  measured with the same protocol, so the *comparison* stays fair even though
+  the absolute numbers carry a few tenths of a dB of selection noise.
 
 ---
 
