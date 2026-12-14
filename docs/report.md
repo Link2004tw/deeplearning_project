@@ -359,6 +359,33 @@ reduced (see `docs/phase2-spike.md`).
 | 2 | train.backbone_lr_mult=0.1, train.lr=0.0004981590552238295 | 23.247 | - | 60.6 |
 <!-- /table -->
 
+**What the two searches found.** The grid search covered the six cells
+`lr ∈ {1e-4, 3e-4, 1e-3} × backbone_lr_mult ∈ {0.1, 0.3}` and reached
+**23.196 dB** (lr 1e-4, mult 0.1). The random search drew six learning rates
+log-uniformly from the same interval and reached **23.336 dB** (lr 5.8e-4,
+mult 0.3) — **+0.14 dB over the grid**.
+
+The reason is visible in the parameters: the useful learning rate lies
+*between* two grid points. The grid could only try 1e-4, 3e-4 and 1e-3, and
+the region around 5e-4 — where the random search found its best trial — was
+never sampled by it. The backbone multiplier matters less: with the same
+learning rate, 0.1 and 0.3 differ by less than the noise of the metric.
+
+The random search was also **cheaper per trial** (9.8 to 60.6 min against
+30.3 to 40.4 min): the learning rates it draws are larger on average, and a
+larger learning rate makes the early stopping trigger earlier. The grid's
+fourth trial took 6.2 h only because the RAM disk was full at that moment
+(section 11.6); the other five took 30–40 min.
+
+**What the tuning did *not* do.** The best tuning trial (23.336 dB) beats the
+ResNet50 backbone run (22.943 dB) by 0.39 dB, but the *scratch* backbone run
+reaches 23.228 dB on its own. The gap between the best tuned model and the
+simplest model of the whole study is 0.11 dB — less than the epoch-to-epoch
+fluctuation of a single run (section 10). The honest conclusion is that the
+tuning **found a slightly better learning rate but did not change the
+architecture decision**: on this dataset a small U-Net trained from scratch
+is as good as a ResNet50 with frozen early layers.
+
 ### 5.2 Captioning
 
 <!-- table:captioning_tuning_summary -->

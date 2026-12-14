@@ -60,6 +60,23 @@ what the committed tuning configs contain (6 cells each, see
 `configs/tuning_*_grid.yaml`). Two jobs run concurrently, so the matrix needs
 roughly 13-15 hours of wall clock. No epoch budget was reduced anywhere.
 
+### What the matrix actually cost
+
+The estimates above were conservative, and the concurrency assumption was
+wrong (two CUDA processes on one GPU are ~8x slower than one, see report
+section 11.4 - the matrix therefore ran **one job at a time**).
+
+| Task | Estimate | Measured (median / range per trial) | Trials |
+|---|---:|---:|---:|
+| Colorization (resnet50) | ~80 min | 36 min (9.8–40.4 min; one trial 6.2 h because of the tmpfs incident of report section 11.6) | 12 |
+| Captioning (resnet50) | ~45 min | ~10 min | 12 |
+| Backbone comparison | — | 33 min (colorization), ~6 min (captioning) | 4 |
+
+The colorization trials are much cheaper than estimated because the early
+stopping (patience 8) ends most runs after 16–20 of the 30 epochs, and the
+captioning trials are cheap because the encoder is frozen and its embeddings
+are cached: only the LSTM decoder is trained.
+
 ## Consequence for the runs matrix
 
 | Task | Backbone runs | Tuning | Final test eval |
