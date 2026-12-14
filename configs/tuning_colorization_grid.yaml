@@ -1,8 +1,11 @@
 # Colorization hyperparameter search - grid.
 #
 # Full-budget trials (ADR-0002): every trial trains on the full train split
-# for the full number of epochs. The search space is deliberately small:
-# learning rate, backbone learning-rate multiplier and weight decay.
+# for the full number of epochs of the base config. Only the trial *count* is
+# reduced (see docs/phase2-spike.md for the GPU-hour arithmetic).
+#
+# The grid has 6 cells: learning rate x backbone learning-rate multiplier.
+# Weight decay stays at the base config's value.
 #
 # Run: python -m src.cli tune --task colorization --config configs/tuning_colorization_grid.yaml
 base_config: configs/colorization_resnet50.yaml
@@ -13,19 +16,13 @@ budget:
 
 search:
   method: grid
-  n_trials: null    # null = run the whole grid
+  n_trials: null    # null = run the whole grid (6 cells)
   output_dir: outputs/tuning/colorization
 
 search_space:
   train.lr:
-    type: float
-    low: 0.0001
-    high: 0.001
-    step: 0.0001
-    log: true
+    type: categorical
+    values: [0.0001, 0.0003, 0.001]
   train.backbone_lr_mult:
     type: categorical
     values: [0.1, 0.3]
-  train.weight_decay:
-    type: categorical
-    values: [0.0001, 0.001]
