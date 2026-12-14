@@ -100,6 +100,36 @@ class CaptionDecoder(nn.Module):
         self,
         image_feature: torch.Tensor,
         max_len: Optional[int] = None,
+        beam_size: int = 1,
+        length_norm_alpha: float = 1.0,
+    ) -> torch.Tensor:
+        """Decode captions (greedy by default, beam search on request).
+
+        Args:
+            image_feature: ``[B, D]`` image vectors.
+            max_len: maximum generated length.
+            beam_size: 1 = greedy decoding (ADR-0018), > 1 = beam search.
+            length_norm_alpha: the beam score is divided by
+                ``length ** length_norm_alpha`` (0 = no normalisation,
+                1 = average log-probability per token).
+
+        Returns:
+            ``[B, T]`` generated token ids (without the initial ``<sos>``).
+        """
+        if int(beam_size) <= 1:
+            return self._greedy_generate(image_feature, max_len=max_len)
+        return self._beam_generate(
+            image_feature,
+            max_len=max_len,
+            beam_size=int(beam_size),
+            length_norm_alpha=float(length_norm_alpha),
+        )
+
+    @torch.no_grad()
+    def _greedy_generate(
+        self,
+        image_feature: torch.Tensor,
+        max_len: Optional[int] = None,
     ) -> torch.Tensor:
         """Greedy decoding (ADR-0018).
 
@@ -140,6 +170,154 @@ class CaptionDecoder(nn.Module):
             return torch.zeros(image_feature.shape[0], 0, dtype=torch.long)
         return torch.stack(generated, dim=1)
 
+    @torch.no_grad()
+    def _beam_generate(
+        self,
+        image_feature: torch.Tensor,
+        max_len: Optional[int] = None,
+        beam_size: int = 5,
+        length_norm_alpha: float = 1.0,
+    ) -> torch.Tensor:
+        """Batched beam search.
+
+        The score of a hypothesis is the sum of its token log-probabilities,
+        divided by ``length ** length_norm_alpha`` (the usual length
+        normalisation; ``alpha = 1`` is the average log-probability per
+        token). Hypotheses that emit ``<eos>`` leave the beam and compete in
+        the final choice.
+
+        Args:
+            image_feature: ``[B, D]`` image vectors.
+            max_len: maximum generated length.
+            beam_size: number of hypotheses kept per image.
+            length_norm_alpha: exponent of the length normalisation.
+
+        Returns:
+            ``[B, T]`` generated token ids (without the initial ``<sos>``).
+        """
+        max_len = int(max_len or self.max_len)
+        self.eval()
+        batch_size, feature_dim = image_feature.shape
+        device = image_feature.device
+        vocab_size = self.vocab_size
+
+        # One image -> `beam_size` hypotheses.
+        features = (
+            image_feature.unsqueeze(1)
+            .expand(batch_size, beam_size, feature_dim)
+            .reshape(batch_size * beam_size, feature_dim)
+        )
+        h, c = self.initial_state(features)
+        tokens = torch.full(
+            (batch_size * beam_size, 1),
+            self.sos_idx,
+            dtype=torch.long,
+            device=device,
+        )
+        sequences = torch.zeros(
+            (batch_size * beam_size, 0), dtype=torch.long, device=device
+        )
+        scores = torch.full((batch_size, beam_size), float("-inf"), device=device)
+        scores[:, 0] = 0.0
+
+        # The best finished hypothesis per image (padded to `max_len`).
+        best_scores = torch.full((batch_size,), float("-inf"), device=device)
+        best_sequences = torch.full(
+            (batch_size, max_len), self.pad_idx, dtype=torch.long, device=device
+        )
+        best_lengths = torch.zeros(batch_size, dtype=torch.long, device=device)
+
+        for step in range(max_len):
+            embedded = self.embedding(tokens)
+            outputs, (h, c) = self.lstm(embedded, (h, c))
+            logits = self.output(self.dropout(outputs[:, -1]))
+            log_probs = torch.log_softmax(logits.float(), dim=-1).view(
+                batch_size, beam_size, vocab_size
+            )
+            candidates = scores.unsqueeze(2) + log_probs  # [B, K, V]
+            flat = candidates.view(batch_size, beam_size * vocab_size)
+            top_scores, top_idx = flat.topk(2 * beam_size, dim=-1)
+            top_beam = torch.div(top_idx, vocab_size, rounding_mode="floor")
+            top_token = top_idx % vocab_size
+            is_eos = top_token == self.eos_idx
+
+            # Finished hypotheses compete with the normalised score.
+            if length_norm_alpha:
+                normalised = top_scores / float(step + 1) ** length_norm_alpha
+            else:
+                normalised = top_scores
+            normalised = torch.where(
+                is_eos, normalised, torch.full_like(normalised, float("-inf"))
+            )
+            candidate_best, candidate_pos = normalised.max(dim=1)
+            candidate_beam = torch.div(candidate_pos, vocab_size, rounding_mode="floor")
+            candidate_sequence = sequences.view(batch_size, beam_size, -1)[
+                torch.arange(batch_size, device=device), candidate_beam
+            ]
+            improved = candidate_best > best_scores
+            if bool(improved.any()):
+                mask = improved.unsqueeze(1)
+                padded = torch.full(
+                    (batch_size, max_len), self.pad_idx, dtype=torch.long, device=device
+                )
+                padded[:, : candidate_sequence.shape[1]] = candidate_sequence
+                best_sequences = torch.where(mask, padded, best_sequences)
+                best_lengths = torch.where(
+                    improved,
+                    torch.full_like(best_lengths, candidate_sequence.shape[1]),
+                    best_lengths,
+                )
+                best_scores = torch.where(improved, candidate_best, best_scores)
+
+            # The surviving hypotheses (the <eos> ones leave the beam).
+            alive_scores = torch.where(
+                is_eos, torch.full_like(top_scores, float("-inf")), top_scores
+            )
+            new_scores, new_pos = alive_scores.topk(beam_size, dim=-1)
+            # `new_pos` indexes the top-2K candidate list, so the beam and the
+            # token of the survivor have to be gathered from it.
+            new_beam = top_beam.gather(1, new_pos)
+            new_token = top_token.gather(1, new_pos)
+
+            # Reorder the LSTM state to follow the new beam order.
+            flat_beam = (
+                torch.arange(batch_size, device=device).unsqueeze(1) * beam_size + new_beam
+            ).reshape(-1)
+            h = h[:, flat_beam, :].contiguous()
+            c = c[:, flat_beam, :].contiguous()
+
+            sequences = torch.cat(
+                [sequences, new_token.reshape(-1, 1)], dim=1
+            )
+            tokens = new_token.reshape(-1, 1)
+            scores = new_scores
+
+            if bool((best_scores > float("-inf")).all()):
+                break
+
+        # Images without a finished hypothesis keep their best alive beam.
+        alive_best, alive_pos = scores.max(dim=1)
+        alive_sequence = sequences.view(batch_size, beam_size, -1)[
+            torch.arange(batch_size, device=device), alive_pos
+        ]
+        missing = best_scores <= float("-inf")
+        if bool(missing.any()):
+            mask = missing.unsqueeze(1)
+            padded = torch.full(
+                (batch_size, max_len), self.pad_idx, dtype=torch.long, device=device
+            )
+            padded[:, : alive_sequence.shape[1]] = alive_sequence
+            best_sequences = torch.where(mask, padded, best_sequences)
+            best_lengths = torch.where(
+                missing,
+                torch.full_like(best_lengths, alive_sequence.shape[1]),
+                best_lengths,
+            )
+
+        # The sequences are padded to `max_len`; `_decode_ids` drops the
+        # padding, so the padding is harmless here.
+        return best_sequences
+
 
 class CaptionModel(nn.Module):
     """Frozen encoder + decoder.
@@ -166,8 +344,19 @@ class CaptionModel(nn.Module):
         return self.decoder(image_feature, tokens)
 
     @torch.no_grad()
-    def generate(self, image_feature: torch.Tensor, max_len: Optional[int] = None) -> torch.Tensor:
-        return self.decoder.generate(image_feature, max_len=max_len)
+    def generate(
+        self,
+        image_feature: torch.Tensor,
+        max_len: Optional[int] = None,
+        beam_size: int = 1,
+        length_norm_alpha: float = 1.0,
+    ) -> torch.Tensor:
+        return self.decoder.generate(
+            image_feature,
+            max_len=max_len,
+            beam_size=beam_size,
+            length_norm_alpha=length_norm_alpha,
+        )
 
 
 def build_captioning_model(

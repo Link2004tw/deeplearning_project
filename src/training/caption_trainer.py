@@ -108,6 +108,9 @@ class CaptionTrainer:
         self.grad_accum_steps = int(self.cfg.get("gradient_accumulation_steps", 1))
         self.artifact_every = int(self.cfg.get("artifact_every", 0))
         self.max_len = int(self.cfg.get("max_len", 30))
+        # Decoding: greedy (beam_size = 1) or beam search (ADR-0026).
+        self.beam_size = int(self.cfg.get("beam_size", 1))
+        self.length_norm_alpha = float(self.cfg.get("length_norm_alpha", 1.0))
 
         self.optimizer = self._build_optimizer()
         self.scheduler = self._build_scheduler()
@@ -336,7 +339,12 @@ class CaptionTrainer:
         generated: List[str] = []
         for embeddings, _ in self.image_loader:
             embeddings = embeddings.to(self.device, non_blocking=True).float()
-            token_ids = self.model.generate(embeddings, max_len=self.max_len)
+            token_ids = self.model.generate(
+                embeddings,
+                max_len=self.max_len,
+                beam_size=self.beam_size,
+                length_norm_alpha=self.length_norm_alpha,
+            )
             for row in token_ids.cpu().tolist():
                 generated.append(_decode_ids(row, self.vocab))
 
@@ -400,7 +408,12 @@ class CaptionTrainer:
         samples = []
         for embeddings, positions in self.image_loader:
             embeddings = embeddings[:4].to(self.device).float()
-            token_ids = self.model.generate(embeddings, max_len=self.max_len)
+            token_ids = self.model.generate(
+                embeddings,
+                max_len=self.max_len,
+                beam_size=self.beam_size,
+                length_norm_alpha=self.length_norm_alpha,
+            )
             for row, position in zip(token_ids.cpu().tolist(), positions[:4].tolist()):
                 samples.append(
                     {

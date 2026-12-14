@@ -178,7 +178,7 @@ image caption ─► token embedding ─┐                            │
                             LSTM decoder ◄── initial state ────┘
                                  │
                                  ▼
-                        greedy decoding (ADR-0018)
+                        beam search, size 5 (ADR-0026)
 ```
 
 * The encoder is **frozen** (ADR-0015) and its pooled vectors are extracted
@@ -189,7 +189,9 @@ image caption ─► token embedding ─┐                            │
   embedding, conditioned on the pooled vector through the initial state
   (ADR-0016).
 * Training: teacher forcing with masked cross-entropy; `<pad>` is ignored.
-* Generation: greedy, stopping at `<eos>` (ADR-0018).
+* Generation: **beam search** (beam size 5, length normalisation
+  `score / length`), stopping at `<eos>` (ADR-0026). The greedy path is kept
+  in the code as the fallback (`beam_size: 1`).
 * Vocabulary: built on the **training split only** (1,568 tokens with
   `min_freq=3`).
 
@@ -369,12 +371,30 @@ cross-entropy and the BLEU-4 of the *same* run disagree by up to 0.12:
 (frozen ResNet50 encoder, full data, seed 42)
 
 The cross-entropy keeps improving while BLEU-4 jumps around, because the
-brevity penalty makes the score depend on how long the greedy sentences are.
-We therefore **separate the two roles** (ADR-0025): the early stopping watches
+brevity penalty makes the score depend on how long the sentences are. We
+therefore **separate the two roles** (ADR-0025): the early stopping watches
 the cross-entropy, and the checkpoint that is reported and evaluated is the
 best epoch of the **validation BLEU-4** — the metric we claim. The selection
 happens on the validation split only; the test split is still touched once
 (ADR-0011).
+
+**The decoding rule is part of the metric.** The numbers above were measured
+with greedy decoding, the rule ADR-0018 had fixed. Measuring the *same
+checkpoint* with beam search shows how much the rule matters (ADR-0026):
+
+| decoding (same weights, epoch 11) | BLEU-1 | BLEU-4 | ROUGE-L | mean length |
+|---|---:|---:|---:|---:|
+| greedy | 0.8699 | 0.4801 | 0.5877 | 13.7 |
+| beam 3 | 0.9225 | 0.5638 | 0.7120 | 12.0 |
+| **beam 5** | 0.9226 | **0.5636** | **0.7120** | 12.0 |
+| beam 10 | 0.9226 | 0.5636 | 0.7120 | 12.0 |
+| trivial baseline | 0.8733 | 0.5654 | 0.6923 | 12.0 |
+
+Beam search buys **+0.084 BLEU-4 and +0.124 ROUGE-L on identical weights**,
+and the result is stable over the beam width (3 ≈ 5 ≈ 10) and over the
+length-normalisation exponent — so it is a decoding rule, not a tuned knob.
+Because the generation runs on the **cached** embeddings, a full validation
+pass costs 1.1 s (greedy) versus 1.4 s (beam 5): the change is free.
 
 **The trivial baseline is strong.** The "most frequent training caption"
 baseline reaches BLEU-4 0.565 / ROUGE-L 0.692 on the same validation split:
@@ -471,9 +491,10 @@ Sources: *Show, Adapt and Tell* (Chen et al., 2017), *L2C* (Chen et al.,
 
 Again the setups differ: the "Show, Adapt and Tell" fine-tuned row is the
 *upper bound of a model trained on paired CUB captions with beam search*, our
-model is greedy and trained on a frozen encoder with a plain LSTM. Our
-numbers belong next to the "CNN+LSTM" and "Neural Naturalist" rows, which use
-the same kind of architecture.
+model is trained on a frozen encoder with a plain LSTM (now with beam search
+as well, ADR-0026, but with an attention-free decoder and no adversarial
+training). Our numbers belong next to the "CNN+LSTM" and "Neural Naturalist"
+rows, which use the same kind of architecture.
 
 ### 9.3 Internal baselines (the ones that matter for this project)
 
@@ -589,21 +610,37 @@ Two separate things were wrong, and both are fixed:
    cross-entropy-selected checkpoint was the one that lost to the baseline.
    The checkpoint is now selected by the validation BLEU-4, the metric we
    actually report (ADR-0025); the cross-entropy keeps stopping the training.
-2. **The metric itself rewards generic sentences.** With ten references per
-   image, a generic caption partially matches many reference sets, so the
-   brevity penalty and the multi-reference precision both favour a safe,
-   generic sentence. The literature sees the same effect: on CUB-200 the
-   "Most Frequent" baseline reaches ROUGE-L 0.38 while a plain CNN+LSTM
-   reaches 0.37 (Forbes et al. 2019).
+2. **The decoding rule was too greedy.** On the *same* weights, beam search
+   adds +0.084 BLEU-4 and +0.124 ROUGE-L (section 7.2), which lifts
+   ROUGE-L clearly above the baseline and BLEU-4 to parity with it
+   (ADR-0026). The premise behind greedy decoding — that beam search would
+   be too expensive to run every epoch — was wrong: on the cached embeddings
+   a validation pass costs 0.3 s more with the beam.
+
+There is a third, deeper reason the baseline is so strong, and it is a
+property of the **data**, not of our model: the CUB-200 captions are
+formulaic. The most frequent training caption is
+
+> *"this bird has wings that are brown and has a white belly"*
+
+— a template that matches the wording of a large share of the reference sets,
+so its n-gram precision is high everywhere. Our model says something
+*different* per image, and therefore matches fewer 4-grams: the model's
+captions are **longer** than the references (13.7 vs 10.7 words with greedy
+decoding) and the brevity penalty is 1.0, so the gap is a pure precision
+gap, not a length artefact. The literature sees the same effect: on CUB-200
+the "Most Frequent" baseline reaches ROUGE-L 0.38 while a plain CNN+LSTM
+reaches 0.37 (Forbes et al. 2019).
 
 What this means for the project: a BLEU number on CUB-200 has to be read
-*against* the constant-caption baseline, not against zero. Our best run does
-beat it on validation (BLEU-4 0.604 at epoch 5), but the margin is small
-(+0.04) and the metric is volatile, so the final claim is deliberately
-modest: our decoder is only slightly better than saying the most common
-sentence. The obvious upgrades — beam search, an attention over the feature
-maps, and a discriminator that punishes generic captions — are the first
-things we would try with more GPU time.
+*against* the constant-caption baseline, not against zero. With greedy
+decoding and the cross-entropy selection our model was **below** the
+baseline; with beam search and the BLEU selection it is **at or above** it,
+but the margin is small and the metric is volatile, so the final claim is
+deliberately modest: our decoder is only slightly better than saying the
+most common sentence. The obvious upgrades — an attention over the feature
+maps, a reranker, and a discriminator that punishes generic captions — are
+the first things we would try with more GPU time.
 
 ### 11.8 Limitations
 
@@ -619,9 +656,10 @@ things we would try with more GPU time.
   muddy average. A classification-based predictor over colour bins (as in
   Zhang et al.) or a generative head would colourise better but cannot be
   scored with PSNR.
-* **Captioning is greedy and attention-free.** Beam search and an attention
-  over the feature maps are the two obvious upgrades; the literature shows
-  they are worth a few BLEU points.
+* **Captioning is attention-free.** The decoder sees a single pooled vector,
+  so it cannot attend to the bird's parts; an attention over the feature maps
+  is the obvious upgrade and the literature shows it is worth a few BLEU
+  points. (Beam search is already in, ADR-0026.)
 * **The encoder is frozen for captioning.** Fine-tuning the encoder jointly
   with the decoder would likely help, but it multiplies the training cost by
   the encoder forward pass and was out of budget (ADR-0015).
