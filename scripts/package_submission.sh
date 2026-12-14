@@ -40,24 +40,8 @@ cp configs/*.yaml "$STAGE/" 2>/dev/null || true
 # The archive gets the **slim** (weights-only) copies of the two final
 # winners: the full training checkpoints carry the optimizer state and are
 # 2-3 times larger - they go to the Google Drive link instead.
-# Every checkpoint keeps its run name: they are all called "best.pt".
-copy_checkpoint() {
-  checkpoint="$1"
-  [ -f "$checkpoint" ] || return 0
-  run="$(basename "$(dirname "$checkpoint")")"
-  cp "$checkpoint" "$STAGE/checkpoints/${run}_best.pt"
-}
-
-# The winners of the tuning protocols (if they are not one of the backbones).
-# Only the *selected* winners are copied - the other trials stay local.
-if [ -f outputs/metrics/final_selection.json ]; then
-  for checkpoint in $(grep -o '"checkpoint": "[^"]*"' outputs/metrics/final_selection.json \
-      | sed -E 's/.*"([^"]*)"/\1/'); do
-    copy_checkpoint "$checkpoint"
-  done
-fi
-
-# Slim (weights-only) copies of the two final winners.
+# Each slim checkpoint keeps the config it was trained with and the selection
+# that produced it, so it can be evaluated on its own.
 if ! PYTHONPATH=. $PY scripts/export_final_weights.py "$STAGE/checkpoints"; then
   echo "  (no selection yet - run scripts/select_final_models.py first)" >&2
 fi
