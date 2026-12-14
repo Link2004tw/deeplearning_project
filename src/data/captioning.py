@@ -397,6 +397,9 @@ def build_captioning_dataloaders(cfg: Dict):
         "val": [image_captions(train_data[index]) for index in val_idx],
         "test": [image_captions(test_data[index]) for index in range(len(test_data))],
     }
+    # The training captions are needed for the trivial "most frequent caption"
+    # baseline the evaluation reports next to the model.
+    train_references = [image_captions(train_data[index]) for index in train_idx]
     meta = {
         "vocab": vocab,
         "vocab_size": len(vocab),
@@ -409,6 +412,7 @@ def build_captioning_dataloaders(cfg: Dict):
         "class_names": class_names,
         "image_loaders": {"val": val_image_loader, "test": test_image_loader},
         "references": references,
+        "train_references": train_references,
         "train_indices": list(map(int, train_idx)),
         "val_indices": list(map(int, val_idx)),
     }

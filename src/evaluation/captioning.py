@@ -7,6 +7,7 @@ by hand: LCS-based F1 between the hypothesis and the best-matching reference.
 
 from __future__ import annotations
 
+from collections import Counter
 from typing import Dict, List, Sequence
 
 import torch
@@ -133,6 +134,45 @@ def _decode_ids(token_ids: Sequence[int], vocab=None) -> str:
 
 
 @torch.no_grad()
+def most_frequent_caption(train_references: Sequence[Sequence[str]]) -> str:
+    """The caption that occurs most often in the training split.
+
+    This is the standard trivial captioning baseline (Forbes et al. 2019
+    report it as "Most Frequent"): it says the same thing for every image, so
+    any model that does not beat it has not learned to look at the image.
+    """
+    counter: Counter = Counter()
+    for references in train_references:
+        counter.update(references)
+    if not counter:
+        return ""
+    return counter.most_common(1)[0][0]
+
+
+def evaluate_trivial_baseline(
+    references_per_image: Sequence[Sequence[str]],
+    baseline_caption: str,
+) -> Dict[str, float]:
+    """Score the trivial baseline with the same metrics as the model.
+
+    Args:
+        references_per_image: the reference captions of every image.
+        baseline_caption: the caption the baseline predicts for every image.
+
+    Returns:
+        The same keys as :func:`evaluate_captioning`.
+    """
+    references = [list(refs) for refs in references_per_image]
+    hypotheses = [baseline_caption] * len(references)
+    scores = corpus_bleu_scores(references, hypotheses)
+    rouge_scores = [
+        rouge_l_multi(refs, hypothesis) for refs, hypothesis in zip(references, hypotheses)
+    ]
+    scores["rouge_l"] = float(sum(rouge_scores) / len(rouge_scores)) if rouge_scores else 0.0
+    scores["n_samples"] = float(len(hypotheses))
+    return scores
+
+
 def evaluate_captioning(
     model,
     image_loader,
