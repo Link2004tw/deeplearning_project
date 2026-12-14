@@ -842,6 +842,6 @@ the first things we would try with more GPU time.
 9. A. Paszke et al. *PyTorch 2.x.* 2019-.
 10. K. Papineni et al. *BLEU.* ACL 2002; C.-Y. Lin. *ROUGE.* 2004.
 
-Internal design records: `docs/adr/0001…0024` (accepted decisions, including
+Internal design records: `docs/adr/0001…0026` (accepted decisions, including
 the three restart-semantics findings), `docs/glossary.md`,
 `docs/phase2-spike.md` (the measured spike and the GPU-hour budget).
