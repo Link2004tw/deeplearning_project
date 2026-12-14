@@ -252,3 +252,25 @@ src/cli.py          CLI entry point (--task registry)
 tests/              fakes and unit tests
 outputs/            figures, checkpoints, logs, tuning results (not committed)
 ```
+
+## Documentation helpers
+
+These are **not** needed to train or evaluate the models; they build the
+deliverables of the report.
+
+```bash
+# refresh the report/README tables from the run artifacts
+PYTHONPATH=. .venv/bin/python scripts/build_report_tables.py
+
+# export the MLflow runs (the "screenshots/exports" of the tracking section)
+PYTHONPATH=. .venv/bin/python scripts/export_mlflow_runs.py
+
+# rebuild the training-curve figures of a finished run from its checkpoint
+PYTHONPATH=. .venv/bin/python scripts/rebuild_curves.py
+
+# Grad-CAM figures of the two Milestone 1 encoders
+PYTHONPATH=. .venv/bin/python scripts/make_gradcam_report.py
+
+# the report PDF (needs `markdown` and `weasyprint`; not project dependencies)
+PYTHONPATH=. .venv/bin/python scripts/export_report_pdf.py
+```
