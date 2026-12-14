@@ -110,6 +110,79 @@ def test_trivial_baseline_is_the_most_frequent_training_caption():
     assert scores["n_samples"] == 2.0
 
 
+def test_beam_search_is_at_least_as_good_as_greedy_on_the_model_score():
+    """ADR-0026: the beam keeps the most likely hypothesis (greedy is beam=1)."""
+    import torch
+
+    from src.models.captioning import CaptionDecoder
+
+    torch.manual_seed(0)
+    vocab_size = 12
+    decoder = CaptionDecoder(
+        vocab_size=vocab_size,
+        embed_dim=8,
+        hidden_dim=16,
+        dropout=0.0,
+        image_feature_dim=5,
+    )
+    decoder.eval()
+    feature = torch.randn(3, 5)
+
+    def total_log_prob(sequences):
+        """Log-probability of a token sequence under the decoder.
+
+        The padding after the end of a caption is not part of the sequence.
+        """
+        total = torch.zeros(sequences.shape[0])
+        for row in range(sequences.shape[0]):
+            tokens = [decoder.sos_idx]
+            for token in sequences[row].tolist():
+                if token in (decoder.pad_idx, decoder.eos_idx):
+                    break
+                tokens.append(token)
+            token_tensor = torch.tensor([tokens])
+            with torch.no_grad():
+                logits = decoder(feature[row: row + 1], token_tensor).float()
+            log_probs = torch.log_softmax(logits[0], dim=-1)
+            for step in range(1, token_tensor.shape[1]):
+                total[row] += log_probs[step - 1, token_tensor[0, step]]
+        return total
+
+    greedy = decoder.generate(feature, max_len=8, beam_size=1)
+    beam = decoder.generate(feature, max_len=8, beam_size=4, length_norm_alpha=0.0)
+    assert greedy.shape[0] == beam.shape[0] == 3
+    # Without length normalisation the beam maximises the sequence score, so it
+    # can never be worse than the greedy path.
+    for row in range(3):
+        greedy_score = float(total_log_prob(greedy[row: row + 1])[0])
+        beam_score = float(total_log_prob(beam[row: row + 1])[0])
+        assert beam_score >= greedy_score - 1e-4
+
+
+def test_beam_search_returns_finished_hypotheses():
+    """The beam search must stop at <eos> and return one row per image."""
+    import torch
+
+    from src.models.captioning import CaptionDecoder
+
+    torch.manual_seed(1)
+    decoder = CaptionDecoder(
+        vocab_size=9,
+        embed_dim=8,
+        hidden_dim=16,
+        dropout=0.0,
+        image_feature_dim=5,
+    )
+    decoder.eval()
+    feature = torch.randn(4, 5)
+    for beam_size in (1, 3, 5):
+        out = decoder.generate(feature, max_len=10, beam_size=beam_size)
+        assert out.shape[0] == 4
+        assert out.shape[1] <= 10
+        # No <eos> inside the returned sequences.
+        assert int((out == decoder.eos_idx).sum()) == 0
+
+
 def test_caption_collate_pads_to_the_batch_maximum():
     """Captions have different lengths; the collate must pad them."""
     from src.data.captioning import caption_collate

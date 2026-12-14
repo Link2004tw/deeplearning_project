@@ -131,14 +131,21 @@ def generate_captions(
     device,
     vocab=None,
     max_len: int = 30,
+    beam_size: int = 1,
+    length_norm_alpha: float = 1.0,
 ) -> List[str]:
-    """Greedy-generate one caption per image in ``image_loader``."""
+    """Generate one caption per image in ``image_loader``."""
     model.eval()
     device = torch.device(device)
     generated: List[str] = []
     for embeddings, _ in image_loader:
         embeddings = embeddings.to(device, non_blocking=True).float()
-        token_ids = model.generate(embeddings, max_len=max_len)
+        token_ids = model.generate(
+            embeddings,
+            max_len=max_len,
+            beam_size=beam_size,
+            length_norm_alpha=length_norm_alpha,
+        )
         for row in token_ids.cpu().tolist():
             generated.append(_decode_ids(row, vocab))
     return generated
@@ -218,6 +225,8 @@ def evaluate_captioning(
     vocab=None,
     device="cpu",
     max_len: int = 30,
+    beam_size: int = 1,
+    length_norm_alpha: float = 1.0,
 ) -> Dict[str, float]:
     """Evaluate generated captions against the reference captions.
 
@@ -228,16 +237,23 @@ def evaluate_captioning(
         vocab: vocabulary (used to decode ids to words).
         device: torch device.
         max_len: maximum generated length.
+        beam_size: 1 = greedy decoding, > 1 = beam search.
+        length_norm_alpha: length normalisation of the beam score.
 
     Returns:
-        ``{"bleu1".."bleu4", "rouge_l", "n_samples"}``.
+        ``{"bleu1".."bleu4", "rouge_l", "n_samples", ...}``.
     """
     device = torch.device(device)
     model.eval()
     generated: List[str] = []
     for embeddings, _ in image_loader:
         embeddings = embeddings.to(device, non_blocking=True).float()
-        token_ids = model.generate(embeddings, max_len=max_len)
+        token_ids = model.generate(
+            embeddings,
+            max_len=max_len,
+            beam_size=beam_size,
+            length_norm_alpha=length_norm_alpha,
+        )
         for row in token_ids.cpu().tolist():
             generated.append(_decode_ids(row, vocab))
 

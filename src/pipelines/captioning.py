@@ -73,6 +73,13 @@ def train(
     dev = _device(device)
     data_cfg = dict(cfg.get("data", {}) or {})
     train_cfg = dict(cfg.get("train", {}) or {})
+    # The decoding settings are a top-level section, but the trainer only
+    # sees the train section - merge them in (ADR-0026).
+    gen_cfg = dict(cfg.get("generation", {}) or {})
+    train_cfg.setdefault("beam_size", int(gen_cfg.get("beam_size", 1)))
+    train_cfg.setdefault(
+        "length_norm_alpha", float(gen_cfg.get("length_norm_alpha", 1.0))
+    )
 
     # Honour the config's seed so two runs of the same config match.
     seed_everything(cfg.get("seed", 42))
@@ -114,8 +121,8 @@ def train(
         resume_from=str(trainer.output_dir / "last.pt") if resume else None
     )
 
-    # Evaluate the *selected* model: the best checkpoint (lowest validation
-    # cross-entropy, ADR-0019), not the weights of the last epoch.
+    # Evaluate the *selected* model: the best checkpoint (best validation
+    # BLEU-4, ADR-0025), not the weights of the last epoch.
     best_path = Path(trainer.output_dir) / "best.pt"
     if best_path.exists():
         state = torch.load(best_path, map_location=dev, weights_only=False)
@@ -131,8 +138,11 @@ def train(
         vocab=meta["vocab"],
         device=dev,
         max_len=meta["max_len"],
+        beam_size=int(train_cfg.get("beam_size", 1)),
+        length_norm_alpha=float(train_cfg.get("length_norm_alpha", 1.0)),
     )
     metrics["best_epoch"] = metrics_best_epoch
+    metrics["beam_size"] = int(train_cfg.get("beam_size", 1))
 
     # Trivial baseline ("most frequent training caption") next to the model.
     baseline_caption = most_frequent_caption(meta.get("train_references", []))
@@ -148,7 +158,14 @@ def train(
         Path("outputs/metrics") / f"{run_name}_val.json",
     )
 
-    samples = _sample_figure(model, meta, dev, run_name)
+    samples = _sample_figure(
+        model,
+        meta,
+        dev,
+        run_name,
+        beam_size=int(train_cfg.get("beam_size", 1)),
+        length_norm_alpha=float(train_cfg.get("length_norm_alpha", 1.0)),
+    )
 
     # Training curves (requirement: train vs. validation curves for every task).
     curves_path = Path("outputs/figures") / f"{run_name}_curves.png"
@@ -191,14 +208,27 @@ def train(
     }
 
 
-def _sample_figure(model, meta, device, run_name: str, n: int = 4) -> Optional[str]:
+def _sample_figure(
+    model,
+    meta,
+    device,
+    run_name: str,
+    n: int = 4,
+    beam_size: int = 1,
+    length_norm_alpha: float = 1.0,
+) -> Optional[str]:
     """Save a figure with generated captions next to their references."""
     model.eval()
     samples = []
     image_loader = meta["image_loaders"]["val"]
     for embeddings, positions in image_loader:
         embeddings = embeddings[:n].to(device).float()
-        token_ids = model.generate(embeddings, max_len=meta["max_len"])
+        token_ids = model.generate(
+            embeddings,
+            max_len=meta["max_len"],
+            beam_size=beam_size,
+            length_norm_alpha=length_norm_alpha,
+        )
         for row, position in zip(token_ids.cpu().tolist(), positions[:n].tolist()):
             samples.append(
                 {
@@ -234,6 +264,10 @@ def evaluate(
     state = torch.load(checkpoint, map_location=dev, weights_only=False)
     model.load_state_dict(state["model_state_dict"])
 
+    gen_cfg = dict(cfg.get("generation", {}) or {})
+    beam_size = int(gen_cfg.get("beam_size", 1))
+    length_norm_alpha = float(gen_cfg.get("length_norm_alpha", 1.0))
+
     metrics = evaluate_captioning(
         model,
         image_loader,
@@ -241,7 +275,10 @@ def evaluate(
         vocab=meta["vocab"],
         device=dev,
         max_len=meta["max_len"],
+        beam_size=beam_size,
+        length_norm_alpha=length_norm_alpha,
     )
+    metrics["beam_size"] = beam_size
 
     # The trivial baseline ("most frequent training caption") anchors the BLEU
     # numbers: a model that does not beat it has not learned to look at the
@@ -322,9 +359,15 @@ def predict(
     image = Image.open(image_path).convert("RGB")
     transform = get_test_transform(image_size)
     rgb = transform(image).unsqueeze(0).to(dev)
+    gen_cfg = dict(cfg.get("generation", {}) or {})
     with torch.no_grad():
         feature = model.encode_image(rgb)
-        token_ids = model.generate(feature, max_len=int(data_cfg.get("max_len", 30)))
+        token_ids = model.generate(
+            feature,
+            max_len=int(data_cfg.get("max_len", 30)),
+            beam_size=int(gen_cfg.get("beam_size", 1)),
+            length_norm_alpha=float(gen_cfg.get("length_norm_alpha", 1.0)),
+        )
 
     caption = _decode_ids(token_ids[0].cpu().tolist(), vocab)
     print(f"Image: {image_path}")

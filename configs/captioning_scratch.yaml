@@ -31,6 +31,13 @@ model:
     num_layers: 1
     dropout: 0.5
 
+# Decoding (ADR-0026): beam search instead of greedy decoding. The beam size
+# and the length normalisation are part of the model, so the validation
+# metric, the reported numbers and the predictions all use the same decoder.
+generation:
+  beam_size: 5
+  length_norm_alpha: 1.0
+
 train:
   run_name: caption_scratch
   output_dir: outputs/checkpoints/caption_scratch
