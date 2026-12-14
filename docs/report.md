@@ -386,6 +386,18 @@ tuning **found a slightly better learning rate but did not change the
 architecture decision**: on this dataset a small U-Net trained from scratch
 is as good as a ResNet50 with frozen early layers.
 
+![Grid vs. random search](../outputs/tuning/colorization/tuning_comparison.png)
+
+*The two search protocols on the colorization task: the best score so far
+after every trial (left) and the distribution of the trial scores (right).
+The figures are written by `src/tuning/compare.py`.*
+
+![Every trial of the colorization search](../outputs/tuning/colorization/param_importance.png)
+
+*Every trial of both searches against its two parameters. The learning rate
+(the right panel) moves the score, the backbone multiplier (the left panel)
+does not — consistent with the table above.*
+
 ### 5.2 Captioning
 
 <!-- table:captioning_tuning_summary -->
