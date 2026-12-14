@@ -50,12 +50,19 @@ def main() -> int:
         action="store_true",
         help="strip the optimizer state (about half the size)",
     )
+    parser.add_argument(
+        "--clean",
+        action="store_true",
+        help="empty the target folder first (by default the folder is "
+        "refreshed, so models that are no longer in outputs/checkpoints stay "
+        "in the upload)",
+    )
     args = parser.parse_args()
 
-    if TARGET.exists():
+    if args.clean and TARGET.exists():
         shutil.rmtree(TARGET)
     models = TARGET / "models"
-    models.mkdir(parents=True)
+    models.mkdir(parents=True, exist_ok=True)
 
     copied = 0
     total = 0
@@ -73,6 +80,17 @@ def main() -> int:
         copied += 1
         total += target.stat().st_size
 
+    # The models that are already in the folder but no longer in
+    # outputs/checkpoints (the round-1 tuning trials were cleaned up to save
+    # disk space) stay in the upload: the deliverable asks for *all* trained
+    # models.
+    kept = sorted(
+        path for path in models.iterdir() if path.suffix == ".pt" and path not in
+        {models / f"{run_dir.name}.pt" for run_dir in CHECKPOINTS.iterdir() if run_dir.is_dir()}
+    )
+    for path in kept:
+        total += path.stat().st_size
+
     for name in ("report.pdf",):
         source = ROOT / "docs" / name
         if source.exists():
@@ -84,7 +102,9 @@ def main() -> int:
     for path in sorted((ROOT / "outputs" / "metrics").glob("*.json")):
         shutil.copy2(path, metrics / path.name)
 
-    print(f"{copied} model(s) -> {models}")
+    print(f"{copied} model(s) refreshed -> {models}")
+    if kept:
+        print(f"{len(kept)} model(s) kept from the previous upload")
     print(f"size: {total / 1e9:.2f} GB (models) + the report and the metrics")
     print(f"folder: {TARGET}")
     print()
