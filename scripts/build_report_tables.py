@@ -237,6 +237,39 @@ def spike_table() -> str:
     return "\n".join(lines)
 
 
+def readme_m2_table() -> str:
+    """The "Milestone 2 Results" table of the README."""
+    lines = [
+        "| Task | Model | Metric | Value | Baseline |",
+        "|---|---|---|---:|---|",
+    ]
+    for label, run, metric, unit in [
+        ("Colorization (validation)", "colorize_scratch", "psnr", " dB"),
+        ("Colorization (validation)", "colorize_resnet50", "psnr", " dB"),
+        ("Captioning (validation)", "caption_scratch", "bleu4", ""),
+        ("Captioning (validation)", "caption_resnet50", "bleu4", ""),
+    ]:
+        m = load_metrics(f"{run}_val")
+        if not m or metric not in m:
+            lines.append(f"| {label} | {run} | {metric} | — | — |")
+            continue
+        value = f"{float(m[metric]):.4f}{unit}"
+        if metric == "psnr":
+            baseline = (
+                f"grayscale input: {float(m['grayscale_baseline_psnr']):.2f} dB"
+                if "grayscale_baseline_psnr" in m
+                else "—"
+            )
+        else:
+            baseline = (
+                f"trivial baseline: {float(m['baseline_bleu4']):.3f} BLEU-4"
+                if "baseline_bleu4" in m
+                else "—"
+            )
+        lines.append(f"| {label} | {run} | {metric} | {value} | {baseline} |")
+    return "\n".join(lines)
+
+
 BUILDERS = {
     "colorization_val": colorization_val_table,
     "colorization_test": colorization_test_table,
@@ -247,6 +280,7 @@ BUILDERS = {
     "colorization_tuning_summary": lambda: tuning_summary_table("colorization"),
     "captioning_tuning_summary": lambda: tuning_summary_table("captioning"),
     "spike": spike_table,
+    "readme_m2": readme_m2_table,
 }
 
 
@@ -274,8 +308,16 @@ def fill_report(path: Path) -> int:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--report", default=str(REPORT))
+    parser.add_argument(
+        "--readme",
+        default=str(ROOT / "README.md"),
+        help="the README with the Milestone 2 results table (empty string to skip)",
+    )
     args = parser.parse_args()
-    raise SystemExit(fill_report(Path(args.report)))
+    fill_report(Path(args.report))
+    if args.readme:
+        fill_report(Path(args.readme))
+    return 0
 
 
 if __name__ == "__main__":

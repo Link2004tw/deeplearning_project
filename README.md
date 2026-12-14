@@ -186,13 +186,19 @@ already finished, so it can be started again after a crash.
 
 ## Milestone 2 Results
 
+<!-- table:readme_m2 -->
 | Task | Model | Metric | Value | Baseline |
-|---|---|---|---:|---:|
-| Colorization | _fill after runs_ | PSNR | — | grayscale input: see `outputs/metrics/*_val.json` |
-| Captioning | _fill after runs_ | BLEU-4 / ROUGE-L | — | see `outputs/metrics/*_val.json` |
+|---|---|---|---:|---|
+| Colorization (validation) | colorize_scratch | psnr | 23.2279 dB | grayscale input: 21.18 dB |
+| Colorization (validation) | colorize_resnet50 | psnr | 22.9425 dB | grayscale input: 21.18 dB |
+| Captioning (validation) | caption_scratch | bleu4 | 0.4773 | trivial baseline: 0.565 BLEU-4 |
+| Captioning (validation) | caption_resnet50 | bleu4 | 0.4801 | trivial baseline: 0.565 BLEU-4 |
+<!-- /table -->
 
-*(Numbers are filled in from the tracked runs; every row above is reproduced
-by the commands in this file.)*
+*(The table above is generated from the run artifacts by
+`scripts/build_report_tables.py`, like the tables in
+[`docs/report.md`](docs/report.md); every row is reproduced by the commands in
+this file.)*
 
 The full report — including the literature comparison, the failure analysis
 and the final model selection — is in [`docs/report.md`](docs/report.md).
