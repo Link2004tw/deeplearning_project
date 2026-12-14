@@ -298,4 +298,10 @@ PYTHONPATH=. .venv/bin/python scripts/make_gradcam_report.py
 
 # the report PDF (needs `markdown` and `weasyprint`; not project dependencies)
 PYTHONPATH=. .venv/bin/python scripts/export_report_pdf.py
+
+# the folder that goes to Google Drive (every model, slimmed down)
+PYTHONPATH=. .venv/bin/python scripts/prepare_drive_upload.py --slim
+
+# the submission archive (the team number decides the name: TeamXX.zip)
+bash scripts/package_submission.sh <team_number>
 ```
