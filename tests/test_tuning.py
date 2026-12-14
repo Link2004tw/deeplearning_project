@@ -52,6 +52,37 @@ batch_size:
     assert space.params["batch_size"].values == [32, 64]
 
 
+def test_apply_params_reaches_nested_sections():
+    """A dotted key must reach every level, not just the first one."""
+    base = {
+        "train": {"lr": 0.001, "backbone_lr_mult": 0.1},
+        "model": {"decoder_kwargs": {"hidden_dim": 512, "embed_dim": 256}},
+    }
+    merged = SearchSpace.apply_params(
+        base,
+        {
+            "train.lr": 0.003,
+            "model.decoder_kwargs.hidden_dim": 256,
+            "plain": 7,
+        },
+    )
+    assert merged["train"]["lr"] == 0.003
+    assert merged["train"]["backbone_lr_mult"] == 0.1  # untouched
+    assert merged["model"]["decoder_kwargs"]["hidden_dim"] == 256
+    assert merged["model"]["decoder_kwargs"]["embed_dim"] == 256  # untouched
+    assert merged["plain"] == 7
+    # The base config must not be modified.
+    assert base["train"]["lr"] == 0.001
+    assert base["model"]["decoder_kwargs"]["hidden_dim"] == 512
+
+
+def test_apply_params_creates_missing_sections():
+    base = {"train": {"lr": 0.001}}
+    merged = SearchSpace.apply_params(base, {"model.decoder_kwargs.hidden_dim": 128})
+    assert merged["model"]["decoder_kwargs"]["hidden_dim"] == 128
+    assert "model" not in base
+
+
 def test_grid_search_generates_all_combinations():
     space = SearchSpace({
         "lr": ParamSpec(ParamType.FLOAT, low=0.001, high=0.01, step=0.003),

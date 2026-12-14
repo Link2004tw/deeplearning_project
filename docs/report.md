@@ -249,7 +249,7 @@ to beat.
 | Encoder state | frozen | frozen |
 | Pooled vector | 512-d | 2048-d |
 | Decoder | LSTM, hidden 512, 1 layer | same |
-| Optimizer | AdamW, lr 5e-4 | same |
+| Optimizer | AdamW, lr 1e-3 (epoch 1: 5e-4 warm-up), wd 1e-4 | same |
 | Best checkpoint | min validation CE (ADR-0019) | same |
 
 <!-- table:captioning_val -->
