@@ -52,13 +52,19 @@ a class label?**
 <!-- table:captioning_val -->
 | Encoder | BLEU-1 | BLEU-2 | BLEU-3 | BLEU-4 | ROUGE-L |
 |---|---:|---:|---:|---:|---:|
-| Scratch CNN encoder (ours) | 0.885 | 0.744 | 0.603 | 0.477 | 0.591 |
-| ResNet50 encoder (ours, M1 checkpoint) | 0.923 | 0.777 | 0.681 | 0.564 | 0.712 |
+| Scratch CNN encoder (ours) | 0.913 | 0.792 | 0.696 | 0.595 | 0.717 |
+| ResNet50 encoder (ours, M1 checkpoint) | 0.917 | 0.808 | 0.718 | 0.624 | 0.727 |
 | *Trivial baseline (most frequent caption)* | *0.873* | *0.767* | *0.666* | *0.565* | *0.692* |
 <!-- /table -->
 
 *(the tables above are filled from the validation runs; the final test numbers
 are in section 10)*
+
+**The two results in one sentence.** The colorizer reaches **23.16 dB PSNR**
+on the test split against **21.23 dB** for the grayscale input, and the
+captioning model reaches **BLEU-4 0.654 / ROUGE-L 0.742** against **0.576 /
+0.703** for the constant-caption baseline — both selected on the validation
+split, both evaluated on the test split exactly once.
 
 ---
 
@@ -269,6 +275,17 @@ to beat.
 <!-- table:colorization_val -->
 <!-- /table -->
 
+*Both colorizers beat the grayscale input (21.18 dB), but the from-scratch
+encoder is **0.29 dB ahead** of the pretrained one (23.23 against 22.94 dB).
+That is the opposite of the classification result (where the pretrained
+ResNet50 was 20 points ahead) and it is not a fluke of one run: the two
+models differ by less than the fluctuation of the metric from epoch to epoch
+(section 10), so the honest reading is that **on this task the pretrained
+representation buys nothing**. The most likely reason is the task itself:
+predicting the *expected* colour of a bird is a coarse, low-frequency
+decision, and a small network trained on 5,394 images can learn it without
+the semantic features that make the encoder good at species recognition.*
+
 ![Colorization samples](../outputs/figures/colorize_scratch_grid.png)
 
 *Grayscale input | our prediction | ground truth (the scratch encoder). The
@@ -292,6 +309,15 @@ species, so the uncertain parts stay washed out.*
 
 <!-- table:captioning_val -->
 <!-- /table -->
+
+*Both encoders beat the constant-caption baseline (BLEU-4 0.565) on their own,
+but the pretrained encoder is clearly ahead: **0.624 against 0.595** BLEU-4.
+The 20-point difference in the M1 classification accuracy (62.8 % against
+83.0 %) survives as a **3-point** difference in BLEU-4 — the frozen
+representation still carries most of what the caption needs, but not all of
+it. (Both numbers are from the re-run with the rules of ADR-0025/0026; the
+first pair of runs, with greedy decoding and the cross-entropy selection,
+scored 0.477 and 0.564 and is not reported as a result.)*
 
 ![Generated captions](../outputs/figures/caption_resnet50_samples.png)
 
@@ -335,7 +361,7 @@ reduced (see `docs/phase2-spike.md`).
 | Search | Trials | Best metric | Mean metric | Total time (h) |
 |---|---:|---:|---:|---:|
 | Grid search | 6 | 23.196 | 23.075 | 9.13 |
-| Random search | 3 | 23.247 | 23.181 | 1.47 |
+| Random search | 6 | 23.336 | 23.200 | 3.13 |
 <!-- /table -->
 
 <!-- table:colorization_tuning -->
@@ -357,6 +383,9 @@ reduced (see `docs/phase2-spike.md`).
 | 0 | train.backbone_lr_mult=0.3, train.lr=0.0005942320181394982 | 23.096 | - | 9.8 |
 | 1 | train.backbone_lr_mult=0.1, train.lr=0.0007221009559127132 | 23.200 | - | 18.0 |
 | 2 | train.backbone_lr_mult=0.1, train.lr=0.0004981590552238295 | 23.247 | - | 60.6 |
+| 3 | train.backbone_lr_mult=0.1, train.lr=0.0009454147019347428 | 23.203 | - | 35.1 |
+| 4 | train.backbone_lr_mult=0.3, train.lr=0.0005769520250036253 | 23.336 | - | 30.5 |
+| 5 | train.backbone_lr_mult=0.3, train.lr=0.00013431163400862877 | 23.117 | - | 34.0 |
 <!-- /table -->
 
 **What the two searches found.** The grid search covered the six cells
@@ -403,18 +432,32 @@ does not — consistent with the table above.*
 <!-- table:captioning_tuning_summary -->
 | Search | Trials | Best metric | Mean metric | Total time (h) |
 |---|---:|---:|---:|---:|
-| Grid search | 0 | - | - | - |
-| Random search | 0 | - | - | - |
+| Grid search | 6 | 0.634 | 0.589 | 0.82 |
+| Random search | 6 | 0.628 | 0.588 | 0.79 |
 <!-- /table -->
 
 <!-- table:captioning_tuning -->
 **Grid search**
 
-_not finished yet_
+| Trial | Parameters | BLEU4 | BLEU-1 | Time (min) |
+|---:|---|---:|---:|---:|
+| 0 | model.decoder_kwargs.hidden_dim=256, train.lr=0.0003 | 0.558 | 0.921 | 10.2 |
+| 1 | model.decoder_kwargs.hidden_dim=512, train.lr=0.0003 | 0.634 | 0.916 | 10.0 |
+| 2 | model.decoder_kwargs.hidden_dim=256, train.lr=0.001 | 0.572 | 0.920 | 10.4 |
+| 3 | model.decoder_kwargs.hidden_dim=512, train.lr=0.001 | 0.624 | 0.917 | 5.9 |
+| 4 | model.decoder_kwargs.hidden_dim=256, train.lr=0.003 | 0.548 | 0.916 | 7.3 |
+| 5 | model.decoder_kwargs.hidden_dim=512, train.lr=0.003 | 0.601 | 0.916 | 5.6 |
 
 **Random search**
 
-_not finished yet_
+| Trial | Parameters | BLEU4 | BLEU-1 | Time (min) |
+|---:|---|---:|---:|---:|
+| 0 | model.decoder_kwargs.hidden_dim=512, train.lr=0.0017826960544184954 | 0.595 | 0.918 | 5.4 |
+| 1 | model.decoder_kwargs.hidden_dim=256, train.lr=0.00216630286773814 | 0.570 | 0.919 | 7.3 |
+| 2 | model.decoder_kwargs.hidden_dim=256, train.lr=0.001494477165671489 | 0.557 | 0.922 | 12.7 |
+| 3 | model.decoder_kwargs.hidden_dim=256, train.lr=0.0028362441058042294 | 0.571 | 0.918 | 9.1 |
+| 4 | model.decoder_kwargs.hidden_dim=512, train.lr=0.0017308560750108767 | 0.609 | 0.918 | 5.6 |
+| 5 | model.decoder_kwargs.hidden_dim=512, train.lr=0.00040293490202588647 | 0.628 | 0.917 | 7.1 |
 <!-- /table -->
 
 **What the two searches found.** The two parameters behave very differently:
@@ -450,23 +493,22 @@ MLflow (SQLite backend `mlflow.db`) stores every run.
 
 | Experiment | Runs | Content |
 |---|---:|---|
-| `cub200-classification` | 43 | M1 classification runs (params, metrics, checkpoints, confusion matrices). Every run carries the tag `task=classification` (backfilled with `scripts/backfill_mlflow_task_tags.py` — the M1 runs predate the tag). |
-| `cub200-colorization` | 17+ | M2 colorization runs; every run carries the tag `task=colorization`. |
-| `cub200-captioning` | 4+ | M2 captioning runs; every run carries the tag `task=captioning`. |
+| `cub200-classification` | 44 | M1 classification runs (params, metrics, checkpoints, confusion matrices). Every run carries the tag `task=classification` (backfilled with `scripts/backfill_mlflow_task_tags.py` — the M1 runs predate the tag). |
+| `cub200-colorization` | 46 | M2 colorization runs: the two backbone comparisons, the 12 tuning trials, the spike runs and the final evaluation. Every run carries the tag `task=colorization`. |
+| `cub200-captioning` | 46 | M2 captioning runs: the two backbone comparisons, the 12 tuning trials, the spike runs and the final evaluation. Every run carries the tag `task=captioning`. |
 
 Start the UI with `mlflow ui --backend-store-uri sqlite:///mlflow.db`.
+
+The complete export of all 136 runs — one row per run with its parameters,
+metrics, duration and status — is in [`mlflow_runs.md`](mlflow_runs.md)
+(and `mlflow_runs.csv`); it is regenerated by
+`scripts/export_mlflow_runs.py`. The requirement asks for screenshots *or*
+exports; an export is diffable and does not rot.
 
 Each run logs the complete config (so any run can be reproduced from the UI),
 the per-epoch training/validation metrics, the best metric and its epoch, and
 the artifacts (the colorization grid figure every `artifact_every` epochs, the
 caption samples, the confusion matrices in M1).
-
-The runs are also **exported** (the requirement asks for screenshots *or*
-exports — an export is diffable and does not rot):
-`scripts/export_mlflow_runs.py` writes `docs/mlflow_runs.csv` (one row per
-run: experiment, run id, task tag, status, start time, duration, headline
-metric) and `docs/mlflow_runs.md` (the same content as a table per
-experiment).
 
 ---
 
@@ -680,24 +722,39 @@ marked; the tuning trials are the grid and the random search of section 5):
 
 | Rank | Candidate | Source | PSNR |
 |---:|---|---|---:|
-| 1 | tuning/random: train.backbone_lr_mult=0.1, train.lr=0.0004981590552238295 **← selected** | random | 23.2475 |
-| 2 | Scratch CNN | backbone | 23.2279 |
-| 3 | tuning/random: train.backbone_lr_mult=0.1, train.lr=0.0007221009559127132 | random | 23.2002 |
-| 4 | tuning/grid: train.backbone_lr_mult=0.1, train.lr=0.0001 | grid | 23.1964 |
-| 5 | tuning/grid: train.backbone_lr_mult=0.1, train.lr=0.001 | grid | 23.1363 |
-| 6 | tuning/random: train.backbone_lr_mult=0.3, train.lr=0.0005942320181394982 | random | 23.0959 |
-| 7 | tuning/grid: train.backbone_lr_mult=0.3, train.lr=0.0001 | grid | 23.0932 |
-| 8 | tuning/grid: train.backbone_lr_mult=0.3, train.lr=0.001 | grid | 23.0627 |
-| 9 | tuning/grid: train.backbone_lr_mult=0.3, train.lr=0.0003 | grid | 23.0290 |
-| 10 | ResNet50 (M1 checkpoint) | backbone | 22.9425 |
-| 11 | tuning/grid: train.backbone_lr_mult=0.1, train.lr=0.0003 | grid | 22.9347 |
+| 1 | tuning/random: train.backbone_lr_mult=0.3, train.lr=0.0005769520250036253 **← selected** | random | 23.3355 |
+| 2 | tuning/random: train.backbone_lr_mult=0.1, train.lr=0.0004981590552238295 | random | 23.2475 |
+| 3 | Scratch CNN | backbone | 23.2279 |
+| 4 | tuning/random: train.backbone_lr_mult=0.1, train.lr=0.0009454147019347428 | random | 23.2029 |
+| 5 | tuning/random: train.backbone_lr_mult=0.1, train.lr=0.0007221009559127132 | random | 23.2002 |
+| 6 | tuning/grid: train.backbone_lr_mult=0.1, train.lr=0.0001 | grid | 23.1964 |
+| 7 | tuning/grid: train.backbone_lr_mult=0.1, train.lr=0.001 | grid | 23.1363 |
+| 8 | tuning/random: train.backbone_lr_mult=0.3, train.lr=0.00013431163400862877 | random | 23.1172 |
+| 9 | tuning/random: train.backbone_lr_mult=0.3, train.lr=0.0005942320181394982 | random | 23.0959 |
+| 10 | tuning/grid: train.backbone_lr_mult=0.3, train.lr=0.0001 | grid | 23.0932 |
+| 11 | tuning/grid: train.backbone_lr_mult=0.3, train.lr=0.001 | grid | 23.0627 |
+| 12 | tuning/grid: train.backbone_lr_mult=0.3, train.lr=0.0003 | grid | 23.0290 |
+| 13 | ResNet50 (M1 checkpoint) | backbone | 22.9425 |
+| 14 | tuning/grid: train.backbone_lr_mult=0.1, train.lr=0.0003 | grid | 22.9347 |
 
 **captioning** — selection metric: `bleu4` (validation)
 
 | Rank | Candidate | Source | BLEU4 |
 |---:|---|---|---:|
-| 1 | ResNet50 encoder (M1 checkpoint) **← selected** | backbone | 0.5636 |
-| 2 | Scratch CNN encoder | backbone | 0.4773 |
+| 1 | tuning/grid: model.decoder_kwargs.hidden_dim=512, train.lr=0.0003 **← selected** | grid | 0.6339 |
+| 2 | tuning/random: model.decoder_kwargs.hidden_dim=512, train.lr=0.00040293490202588647 | random | 0.6279 |
+| 3 | ResNet50 encoder (M1 checkpoint) | backbone | 0.6239 |
+| 4 | tuning/grid: model.decoder_kwargs.hidden_dim=512, train.lr=0.001 | grid | 0.6239 |
+| 5 | tuning/random: model.decoder_kwargs.hidden_dim=512, train.lr=0.0017308560750108767 | random | 0.6090 |
+| 6 | tuning/grid: model.decoder_kwargs.hidden_dim=512, train.lr=0.003 | grid | 0.6014 |
+| 7 | tuning/random: model.decoder_kwargs.hidden_dim=512, train.lr=0.0017826960544184954 | random | 0.5948 |
+| 8 | Scratch CNN encoder | backbone | 0.5947 |
+| 9 | tuning/grid: model.decoder_kwargs.hidden_dim=256, train.lr=0.001 | grid | 0.5717 |
+| 10 | tuning/random: model.decoder_kwargs.hidden_dim=256, train.lr=0.0028362441058042294 | random | 0.5715 |
+| 11 | tuning/random: model.decoder_kwargs.hidden_dim=256, train.lr=0.00216630286773814 | random | 0.5698 |
+| 12 | tuning/grid: model.decoder_kwargs.hidden_dim=256, train.lr=0.0003 | grid | 0.5582 |
+| 13 | tuning/random: model.decoder_kwargs.hidden_dim=256, train.lr=0.001494477165671489 | random | 0.5570 |
+| 14 | tuning/grid: model.decoder_kwargs.hidden_dim=256, train.lr=0.003 | grid | 0.5476 |
 
 <!-- /table -->
 
@@ -713,11 +770,14 @@ standard deviation over the last ten epochs.
 
 | Candidate | best epoch | runner-up epoch | gap | std (last 10 epochs) |
 |---|---:|---:|---:|---:|
+| tuning/random: train.backbone_lr_mult=0.3, train.lr=0.0005769520250036253 | 23.3346 dB | 23.2579 dB | 0.077 dB | 0.223 dB |
 | tuning/random: train.backbone_lr_mult=0.1, train.lr=0.0004981590552238295 | 23.2471 dB | 23.2051 dB | 0.042 dB | 0.164 dB |
 | Scratch CNN | 23.2271 dB | 22.9293 dB | 0.298 dB | 0.940 dB |
+| tuning/random: train.backbone_lr_mult=0.1, train.lr=0.0009454147019347428 | 23.2044 dB | 22.9049 dB | 0.299 dB | 0.414 dB |
 | tuning/random: train.backbone_lr_mult=0.1, train.lr=0.0007221009559127132 | 23.2007 dB | 22.6943 dB | 0.506 dB | 0.417 dB |
 | tuning/grid: train.backbone_lr_mult=0.1, train.lr=0.0001 | 23.1960 dB | 22.7855 dB | 0.410 dB | 0.353 dB |
 | tuning/grid: train.backbone_lr_mult=0.1, train.lr=0.001 | 23.1352 dB | 23.1010 dB | 0.034 dB | 0.531 dB |
+| tuning/random: train.backbone_lr_mult=0.3, train.lr=0.00013431163400862877 | 23.1157 dB | 22.8433 dB | 0.272 dB | 0.342 dB |
 | tuning/random: train.backbone_lr_mult=0.3, train.lr=0.0005942320181394982 | 23.0938 dB | 23.0938 dB | 0.000 dB | 0.000 dB |
 | tuning/grid: train.backbone_lr_mult=0.3, train.lr=0.0001 | 23.0932 dB | 22.8647 dB | 0.229 dB | 0.334 dB |
 | tuning/grid: train.backbone_lr_mult=0.3, train.lr=0.001 | 23.0618 dB | 22.7551 dB | 0.307 dB | 0.482 dB |
@@ -729,8 +789,20 @@ standard deviation over the last ten epochs.
 
 | Candidate | best epoch | runner-up epoch | gap | std (last 10 epochs) |
 |---|---:|---:|---:|---:|
-| ResNet50 encoder (M1 checkpoint) | 0.6044 | 0.5468 | 0.058 | 0.039 |
-| Scratch CNN encoder | 0.4983 | 0.4804 | 0.018 | 0.012 |
+| tuning/grid: model.decoder_kwargs.hidden_dim=512, train.lr=0.0003 | 0.6339 | 0.5833 | 0.051 | 0.050 |
+| tuning/random: model.decoder_kwargs.hidden_dim=512, train.lr=0.00040293490202588647 | 0.6279 | 0.5856 | 0.042 | 0.045 |
+| ResNet50 encoder (M1 checkpoint) | 0.6239 | 0.5728 | 0.051 | 0.043 |
+| tuning/grid: model.decoder_kwargs.hidden_dim=512, train.lr=0.001 | 0.6239 | 0.5728 | 0.051 | 0.043 |
+| tuning/random: model.decoder_kwargs.hidden_dim=512, train.lr=0.0017308560750108767 | 0.6090 | 0.5871 | 0.022 | 0.030 |
+| tuning/grid: model.decoder_kwargs.hidden_dim=512, train.lr=0.003 | 0.6014 | 0.5484 | 0.053 | 0.031 |
+| tuning/random: model.decoder_kwargs.hidden_dim=512, train.lr=0.0017826960544184954 | 0.5948 | 0.5740 | 0.021 | 0.024 |
+| Scratch CNN encoder | 0.5947 | 0.5791 | 0.016 | 0.032 |
+| tuning/grid: model.decoder_kwargs.hidden_dim=256, train.lr=0.001 | 0.5717 | 0.5432 | 0.029 | 0.025 |
+| tuning/random: model.decoder_kwargs.hidden_dim=256, train.lr=0.0028362441058042294 | 0.5715 | 0.5279 | 0.044 | 0.022 |
+| tuning/random: model.decoder_kwargs.hidden_dim=256, train.lr=0.00216630286773814 | 0.5698 | 0.5337 | 0.036 | 0.023 |
+| tuning/grid: model.decoder_kwargs.hidden_dim=256, train.lr=0.0003 | 0.5582 | 0.5498 | 0.008 | 0.004 |
+| tuning/random: model.decoder_kwargs.hidden_dim=256, train.lr=0.001494477165671489 | 0.5570 | 0.5424 | 0.015 | 0.020 |
+| tuning/grid: model.decoder_kwargs.hidden_dim=256, train.lr=0.003 | 0.5476 | 0.5346 | 0.013 | 0.018 |
 <!-- /table -->
 
 **The justification, in words.**
@@ -763,17 +835,24 @@ winners were known):
 <!-- table:colorization_test -->
 | Model | PSNR (dB) | SSIM | L1 (ab) |
 |---|---:|---:|---:|
-| (the final test evaluation has not run yet) | | | |
+| **colorize_resnet50_random_t4 (selected)** | **23.16** | **0.918** | **0.090** |
+| *Grayscale input (baseline)* | *21.23* | *0.918* | - |
 <!-- /table -->
 
 <!-- table:captioning_test -->
 | Encoder | BLEU-1 | BLEU-2 | BLEU-3 | BLEU-4 | ROUGE-L |
 |---|---:|---:|---:|---:|---:|
-| (the final test evaluation has not run yet) | | | | | |
+| **caption_resnet50_grid_t1 (selected)** | **0.916** | **0.824** | **0.740** | **0.654** | **0.742** |
+| *Trivial baseline (most frequent caption)* | *0.874* | *0.771* | *0.673* | *0.576* | *0.703* |
 <!-- /table -->
 
-*(filled after the final test evaluation; the test split is touched once per
-task, after the winners are known — ADR-0011)*
+**How the validation numbers held up.** The test scores are close to the
+validation scores: PSNR 23.336 → 23.161 (−0.18 dB, less than the noise of the
+metric, section 10) and BLEU-4 0.634 → 0.654 (+0.020). The captioning model
+even improves a little on the test split, so nothing about the selection was
+an artefact of the validation split.
+
+*(the test split was touched once per task, after the winners were known - ADR-0011)*
 
 ---
 
