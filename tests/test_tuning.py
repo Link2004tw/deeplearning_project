@@ -140,6 +140,119 @@ def test_compare_searchers(tmp_path):
 
 
 # ---------------------------------------------------------------------------
+# Restart support: a search that was interrupted does not repeat its trials
+# ---------------------------------------------------------------------------
+
+
+def test_grid_searcher_skips_trials_that_are_already_recorded(tmp_path):
+    space = SearchSpace({
+        "lr": ParamSpec(ParamType.CATEGORICAL, values=[0.001, 0.01]),
+    })
+    output_dir = tmp_path / "tuning"
+
+    first = GridSearcher(space)
+    trainer = _M2Trainer()
+    first.run(
+        base_cfg={"epochs": 1},
+        build_and_train_fn=trainer,
+        output_dir=str(output_dir),
+        metric_names=["psnr", "val_loss", "ssim"],
+    )
+    assert trainer.call_count == 2
+
+    # A second run of the same search must not train the trials again.
+    second = GridSearcher(space)
+    trainer2 = _M2Trainer()
+    results = second.run(
+        base_cfg={"epochs": 1},
+        build_and_train_fn=trainer2,
+        output_dir=str(output_dir),
+        metric_names=["psnr", "val_loss", "ssim"],
+    )
+    assert trainer2.call_count == 0
+    assert len(results) == 2
+    assert all(r.metrics["psnr"] > 0 for r in results)
+
+    import csv
+
+    with open(output_dir / "grid_search_trials.csv") as f:
+        rows = list(csv.DictReader(f))
+    assert len(rows) == 2  # no duplicated rows
+
+
+def test_random_searcher_skips_trials_that_are_already_recorded(tmp_path):
+    space = SearchSpace({
+        "lr": ParamSpec(ParamType.LOG_UNIFORM, low=1e-4, high=1e-2),
+    })
+    output_dir = tmp_path / "tuning"
+
+    first = RandomSearcher(space, seed=7)
+    trainer = _M2Trainer()
+    first.run(
+        base_cfg={"epochs": 1},
+        build_and_train_fn=trainer,
+        n_trials=3,
+        output_dir=str(output_dir),
+        metric_names=["psnr", "val_loss", "ssim"],
+    )
+    assert trainer.call_count == 3
+
+    second = RandomSearcher(space, seed=7)
+    trainer2 = _M2Trainer()
+    results = second.run(
+        base_cfg={"epochs": 1},
+        build_and_train_fn=trainer2,
+        n_trials=3,
+        output_dir=str(output_dir),
+        metric_names=["psnr", "val_loss", "ssim"],
+    )
+    assert trainer2.call_count == 0
+    assert len(results) == 3
+
+
+# ---------------------------------------------------------------------------
+# Scheduler state: only the progress of a schedule may be restored
+# ---------------------------------------------------------------------------
+
+
+def test_restore_scheduler_progress_keeps_the_current_schedule_shape():
+    import torch
+
+    from src.training.scheduler_utils import restore_scheduler_progress
+
+    def build(t_max):
+        param = torch.nn.Parameter(torch.zeros(1))
+        optimizer = torch.optim.SGD([param], lr=0.3)
+        return torch.optim.lr_scheduler.CosineAnnealingLR(
+            optimizer, T_max=t_max, eta_min=1e-5
+        )
+
+    old = build(1)  # a checkpoint written by a 1-epoch run
+    old.step()
+    state = old.state_dict()
+
+    new = build(28)  # the 30-epoch run we resume into
+    restore_scheduler_progress(new, state)
+
+    assert new.T_max == 28
+    assert new.eta_min == pytest.approx(1e-5)
+    # The progress is restored, so the schedule continues where it stopped.
+    assert new.last_epoch == old.last_epoch
+
+
+def test_restore_scheduler_progress_without_a_state_is_a_no_op():
+    import torch
+
+    from src.training.scheduler_utils import restore_scheduler_progress
+
+    param = torch.nn.Parameter(torch.zeros(1))
+    optimizer = torch.optim.SGD([param], lr=0.3)
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=28)
+    restore_scheduler_progress(scheduler, None)
+    assert scheduler.T_max == 28
+
+
+# ---------------------------------------------------------------------------
 # M2 generalisation (ADR-0002): task-agnostic metric columns, crash-safe CSVs
 # ---------------------------------------------------------------------------
 

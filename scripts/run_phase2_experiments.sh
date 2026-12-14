@@ -13,9 +13,11 @@
 #   * is skipped when its log shows a finished run,
 #   * logs to outputs/logs/phase2/<job>.log.
 #
-# Concurrency: two jobs at a time. The colorization runs need 1.4-1.8 GB of
-# GPU memory each and the captioning runs 0.2 GB (plus up to 2.7 GB while the
-# embedding cache is built), so two jobs fit in the 5.69 GB of the RTX 3060.
+# Concurrency: ONE job at a time. Two concurrent CUDA processes time-slice the
+# GPU without MPS, and the context switches cost ~8x throughput: measured 1.3
+# it/s per job with two jobs versus 11-17 it/s with one (the data pipeline
+# alone can feed 173 img/s, so the GPU is the limit). Memory is not a
+# constraint - the largest run peaks at 1.73 GB of 5.69 GB.
 #
 # Usage: bash scripts/run_phase2_experiments.sh [stage]
 #        stage in {backbones, colorization-tuning, captioning-tuning, all}
@@ -25,14 +27,13 @@ cd "$(dirname "$0")/.."
 
 PY=.venv/bin/python
 LOGDIR=outputs/logs/phase2
-MAXJOBS=2
+MAXJOBS=1
 STAGE="${1:-all}"
 
-# Each process gets a few threads instead of one per core: two concurrent
-# jobs with 16 threads each oversubscribe the 16 cores badly (load average 53
-# during the first attempt) and the data pipeline becomes the bottleneck.
-export OMP_NUM_THREADS=4
-export MKL_NUM_THREADS=4
+# One job uses the whole machine; the data pipeline is the CPU side that
+# benefits from the extra threads.
+export OMP_NUM_THREADS=16
+export MKL_NUM_THREADS=16
 export TOKENIZERS_PARALLELISM=false
 
 mkdir -p "$LOGDIR"

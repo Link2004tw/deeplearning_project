@@ -25,6 +25,7 @@ from tqdm.auto import tqdm
 from src.data.colorization import rebalanced_l1_loss, scaled_ab_to_rgb
 from src.evaluation.colorization import l1_ab, psnr, ssim
 from src.training.norm_utils import set_frozen_norms_eval
+from src.training.scheduler_utils import restore_scheduler_progress
 
 
 class _LinearWarmupScheduler:
@@ -422,7 +423,12 @@ class ColorizationTrainer:
                 if checkpoint.get("optimizer_state_dict"):
                     self.optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
                 if self.scheduler is not None and checkpoint.get("scheduler_state_dict"):
-                    self.scheduler.load_state_dict(checkpoint["scheduler_state_dict"])
+                    # Only the progress is restored: the shape of the schedule
+                    # (T_max, eta_min, ...) stays under the control of this
+                    # run's config (see src/training/scheduler_utils.py).
+                    restore_scheduler_progress(
+                        self.scheduler, checkpoint["scheduler_state_dict"]
+                    )
                 self.best_metric = checkpoint.get("best_metric", self.best_metric)
                 self.best_epoch = checkpoint.get("best_epoch", 0)
                 saved_history = (checkpoint.get("metadata") or {}).get("history")
