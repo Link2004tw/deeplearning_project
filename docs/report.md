@@ -648,6 +648,7 @@ most confident mistakes (bottom).*
 | Zhang et al. 2016 | Places205 | 22.58 | 0.921 | |
 | NTIRE 2019 challenge, winner (Track 1, no hints) | NTIRE test set | 22.12 | 0.941 | 6 teams competed |
 | iColoriT / A-ColViT | CUB-200 | 26.6–31.7 | — | **with colour hints** (1–100 user-provided points) — not comparable to our unconditional setting |
+| **Ours (this project)** — unconditional, Lab `L`→`ab`, U-Net on our M1 encoders | **CUB-200 (test split)** | **23.16** | **0.918** | the grayscale input scores **21.23 dB** on the same split; no colour hints, no external data |
 
 Sources: *Image Colorization: A Survey and Dataset* (arXiv:2008.10774),
 *NTIRE 2019 Challenge on Image Colorization*, *A-ColViT* (2022).
@@ -673,6 +674,7 @@ grayscale baseline is reported next to every score.
 | CNN+LSTM (Birds-to-Words task) | B2W | — | — | — | 24.9 | 43.2 |
 | Neural Naturalist | CUB (single image) | — | — | — | — | 0.43 |
 | Human | CUB (single image) | — | — | — | — | 0.47 |
+| **Ours (this project)** — frozen M1 ResNet50 + LSTM (512 units), beam 5 | **CUB-200 (test split)** | **91.6** | **82.4** | **74.0** | **65.4** | **74.2** |
 
 Sources: *Show, Adapt and Tell* (Chen et al., 2017), *L2C* (Chen et al.,
 2021), *Neural Naturalist* (Forbes et al., 2019).
@@ -684,17 +686,31 @@ as well, ADR-0026, but with an attention-free decoder and no adversarial
 training). Our numbers belong next to the "CNN+LSTM" and "Neural Naturalist"
 rows, which use the same kind of architecture.
 
+Our BLEU-4 (65.4) sits between the fine-tuned "Show, Adapt and Tell" (59.0)
+and its adversarial version (32.8) — but on a **different reference set**: the
+literature uses the five most frequent captions per image, we use all ten,
+which makes our n-gram precision *easier* to score high. The comparison that
+is safe is the one with the constant-caption baseline (section 9.3): our model
+is **+7.8 BLEU-4** above it (65.4 against 57.6 on the test split), while the
+literature reports a plain CNN+LSTM *below* the "Most Frequent" baseline
+(ROUGE-L 0.37 against 0.38). Our decoder is therefore in the same league as
+the published plain baselines, and the gap to the adversarially trained
+models is the price of the attention-free decoder.
+
 ### 9.3 Internal baselines (the ones that matter for this project)
 
 | Baseline | Colorization | Captioning |
 |---|---|---|
-| Grayscale input (copy the input, predict no colour) | PSNR 21.18 dB, SSIM 0.921 | — |
-| M1 scratch encoder | — | val BLEU-4 (section 4.3) |
-| M1 ResNet50 encoder | — | val BLEU-4 (section 4.3) |
-| Trivial baseline: the most frequent training caption | — | BLEU-4 0.565, ROUGE-L 0.692 on the validation split (reported with every captioning evaluation) |
+| Grayscale input (copy the input, predict no colour) | PSNR 21.18 dB, SSIM 0.921 (validation) · 21.23 dB (test) | — |
+| M1 scratch encoder | — | val BLEU-4 0.595 (section 4.3) |
+| M1 ResNet50 encoder | — | val BLEU-4 0.624 (section 4.3) |
+| Trivial baseline: the most frequent training caption | — | BLEU-4 0.565, ROUGE-L 0.692 (validation) · 0.576 / 0.703 (test) |
+| **Our final model** | **PSNR 23.16 dB, SSIM 0.918 (test)** | **BLEU-4 0.654, ROUGE-L 0.742 (test)** |
 
 The captioning baseline is not a formality: on this dataset it is **strong**,
-and a model that does not beat it has not learned to look at the image.
+and a model that does not beat it has not learned to look at the image. Our
+final model beats it by **+7.8 BLEU-4** and **+3.9 ROUGE-L** on the test
+split.
 
 ---
 
@@ -1032,6 +1048,13 @@ captions — are the first things we would try with more GPU time.
   maximum over noisy snapshots. Every configuration in the tuning protocol is
   measured with the same protocol, so the *comparison* stays fair even though
   the absolute numbers carry a few tenths of a dB of selection noise.
+* **The size of that noise is measured, not guessed.** Section 10: the best
+  and the second-best epoch of a single run differ by up to 0.51 dB, and the
+  standard deviation over the last ten epochs is 0.16–0.94 dB. The gap
+  between the best and the worst candidate of the whole colorization study is
+  0.40 dB — *smaller* than the fluctuation of a single run. A second seed per
+  configuration would be the honest way to resolve it; it did not fit into
+  the GPU budget, so we report the spread instead of hiding it.
 
 ---
 
