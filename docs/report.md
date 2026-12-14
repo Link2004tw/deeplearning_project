@@ -417,6 +417,31 @@ _not finished yet_
 _not finished yet_
 <!-- /table -->
 
+**What the two searches found.** The two parameters behave very differently:
+
+* the **decoder width** dominates: every trial with 512 hidden units scores
+  BLEU-4 **0.595–0.634**, every trial with 256 units scores **0.548–0.572**.
+  The two groups do not overlap at all;
+* the **learning rate** has a mild, monotone effect *within* a width: the
+  smaller it is, the better (3e-4 → 0.634, 4e-4 → 0.628, 1e-3 → 0.624,
+  1.8e-3 → 0.595, 3e-3 → 0.601 for the wide decoder). The best value of the
+  whole study sits at the **lower edge** of the searched range.
+
+This is the mirror image of the colorization task: there the optimum lay
+*between* two grid points and the random search found it, here it lies *on*
+the lowest grid point and the grid search finds it (0.634 against the random
+search's 0.628). Both protocols are therefore worth running — which one wins
+depends on where the optimum happens to be.
+
+The practical consequence is that the **base configuration was already good**:
+it uses the wide decoder, so the tuning only had to find the learning rate,
+and it improved the model by +0.01 BLEU-4 over the base run. The large
+effect (the width) would have been found by a single grid dimension.
+
+![Grid vs. random search](../outputs/tuning/captioning/tuning_comparison.png)
+
+*The two search protocols on the captioning task.*
+
 ---
 
 ## 6. Experiment tracking
