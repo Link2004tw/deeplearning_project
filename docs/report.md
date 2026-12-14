@@ -863,6 +863,15 @@ Two separate things were wrong, and both are fixed:
    be too expensive to run every epoch — was wrong: on the cached embeddings
    a validation pass costs 0.3 s more with the beam.
 
+**With both fixes the model is above the baseline.** The final model
+(the tuning trial with the wide decoder) reaches BLEU-4 0.634 and ROUGE-L
+0.71 on the validation split against the baseline's 0.565 / 0.692: the
+captioning system now says something *image-specific* better than the most
+common sentence of the training split. The margin is +0.07 BLEU-4 — small,
+but larger than the fluctuation of the metric inside a run (0.02–0.05,
+section 10), and the same order of magnitude as the gap the literature
+reports between a plain CNN+LSTM and the constant-caption baseline.
+
 There is a third, deeper reason the baseline is so strong, and it is a
 property of the **data**, not of our model: the CUB-200 captions are
 formulaic. The most frequent training caption is
@@ -881,12 +890,12 @@ reaches 0.37 (Forbes et al. 2019).
 What this means for the project: a BLEU number on CUB-200 has to be read
 *against* the constant-caption baseline, not against zero. With greedy
 decoding and the cross-entropy selection our model was **below** the
-baseline; with beam search and the BLEU selection it is **at or above** it,
-but the margin is small and the metric is volatile, so the final claim is
-deliberately modest: our decoder is only slightly better than saying the
-most common sentence. The obvious upgrades — an attention over the feature
-maps, a reranker, and a discriminator that punishes generic captions — are
-the first things we would try with more GPU time.
+baseline; with beam search, the BLEU selection and the wide decoder it is
+**above** it, but the margin is small and the metric is volatile, so the
+final claim is deliberately modest: our decoder is only slightly better than
+saying the most common sentence. The obvious upgrades — an attention over
+the feature maps, a reranker, and a discriminator that punishes generic
+captions — are the first things we would try with more GPU time.
 
 ### 11.8 Limitations
 
