@@ -334,8 +334,8 @@ reduced (see `docs/phase2-spike.md`).
 <!-- table:colorization_tuning_summary -->
 | Search | Trials | Best metric | Mean metric | Total time (h) |
 |---|---:|---:|---:|---:|
-| Grid search | 4 | 23.196 | 23.063 | 2.40 |
-| Random search | 0 | - | - | - |
+| Grid search | 6 | 23.196 | 23.075 | 9.13 |
+| Random search | 3 | 23.247 | 23.181 | 1.47 |
 <!-- /table -->
 
 <!-- table:colorization_tuning -->
@@ -347,10 +347,16 @@ reduced (see `docs/phase2-spike.md`).
 | 1 | train.backbone_lr_mult=0.3, train.lr=0.0001 | 23.093 | - | 40.4 |
 | 2 | train.backbone_lr_mult=0.1, train.lr=0.0003 | 22.935 | - | 36.8 |
 | 3 | train.backbone_lr_mult=0.3, train.lr=0.0003 | 23.029 | - | 36.1 |
+| 4 | train.backbone_lr_mult=0.1, train.lr=0.001 | 23.136 | - | 373.8 |
+| 5 | train.backbone_lr_mult=0.3, train.lr=0.001 | 23.063 | - | 30.3 |
 
 **Random search**
 
-_not finished yet_
+| Trial | Parameters | PSNR | BLEU-1 | Time (min) |
+|---:|---|---:|---:|---:|
+| 0 | train.backbone_lr_mult=0.3, train.lr=0.0005942320181394982 | 23.096 | - | 9.8 |
+| 1 | train.backbone_lr_mult=0.1, train.lr=0.0007221009559127132 | 23.200 | - | 18.0 |
+| 2 | train.backbone_lr_mult=0.1, train.lr=0.0004981590552238295 | 23.247 | - | 60.6 |
 <!-- /table -->
 
 ### 5.2 Captioning
@@ -610,12 +616,17 @@ marked; the tuning trials are the grid and the random search of section 5):
 
 | Rank | Candidate | Source | PSNR |
 |---:|---|---|---:|
-| 1 | Scratch CNN **← selected** | backbone | 23.2279 |
-| 2 | tuning/grid: train.backbone_lr_mult=0.1, train.lr=0.0001 | grid | 23.1964 |
-| 3 | tuning/grid: train.backbone_lr_mult=0.3, train.lr=0.0001 | grid | 23.0932 |
-| 4 | tuning/grid: train.backbone_lr_mult=0.3, train.lr=0.0003 | grid | 23.0290 |
-| 5 | ResNet50 (M1 checkpoint) | backbone | 22.9425 |
-| 6 | tuning/grid: train.backbone_lr_mult=0.1, train.lr=0.0003 | grid | 22.9347 |
+| 1 | tuning/random: train.backbone_lr_mult=0.1, train.lr=0.0004981590552238295 **← selected** | random | 23.2475 |
+| 2 | Scratch CNN | backbone | 23.2279 |
+| 3 | tuning/random: train.backbone_lr_mult=0.1, train.lr=0.0007221009559127132 | random | 23.2002 |
+| 4 | tuning/grid: train.backbone_lr_mult=0.1, train.lr=0.0001 | grid | 23.1964 |
+| 5 | tuning/grid: train.backbone_lr_mult=0.1, train.lr=0.001 | grid | 23.1363 |
+| 6 | tuning/random: train.backbone_lr_mult=0.3, train.lr=0.0005942320181394982 | random | 23.0959 |
+| 7 | tuning/grid: train.backbone_lr_mult=0.3, train.lr=0.0001 | grid | 23.0932 |
+| 8 | tuning/grid: train.backbone_lr_mult=0.3, train.lr=0.001 | grid | 23.0627 |
+| 9 | tuning/grid: train.backbone_lr_mult=0.3, train.lr=0.0003 | grid | 23.0290 |
+| 10 | ResNet50 (M1 checkpoint) | backbone | 22.9425 |
+| 11 | tuning/grid: train.backbone_lr_mult=0.1, train.lr=0.0003 | grid | 22.9347 |
 
 **captioning** — selection metric: `bleu4` (validation)
 
@@ -624,6 +635,38 @@ marked; the tuning trials are the grid and the random search of section 5):
 | 1 | ResNet50 encoder (M1 checkpoint) **← selected** | backbone | 0.5636 |
 | 2 | Scratch CNN encoder | backbone | 0.4773 |
 
+<!-- /table -->
+
+**How large is the noise of that metric?** Ranking the candidates is only
+meaningful if the gaps between them are larger than the fluctuation of the
+metric itself. Every checkpoint stores the metric of every epoch, so the
+fluctuation can be measured: the table compares the **best epoch** of a run
+with its **runner-up epoch** (two epochs of the *same* run) and gives the
+standard deviation over the last ten epochs.
+
+<!-- table:selection_noise -->
+**colorization** — the metric of one run, epoch by epoch
+
+| Candidate | best epoch | runner-up epoch | gap | std (last 10 epochs) |
+|---|---:|---:|---:|---:|
+| tuning/random: train.backbone_lr_mult=0.1, train.lr=0.0004981590552238295 | 23.2471 dB | 23.2051 dB | 0.042 dB | 0.164 dB |
+| Scratch CNN | 23.2271 dB | 22.9293 dB | 0.298 dB | 0.940 dB |
+| tuning/random: train.backbone_lr_mult=0.1, train.lr=0.0007221009559127132 | 23.2007 dB | 22.6943 dB | 0.506 dB | 0.417 dB |
+| tuning/grid: train.backbone_lr_mult=0.1, train.lr=0.0001 | 23.1960 dB | 22.7855 dB | 0.410 dB | 0.353 dB |
+| tuning/grid: train.backbone_lr_mult=0.1, train.lr=0.001 | 23.1352 dB | 23.1010 dB | 0.034 dB | 0.531 dB |
+| tuning/random: train.backbone_lr_mult=0.3, train.lr=0.0005942320181394982 | 23.0938 dB | 23.0938 dB | 0.000 dB | 0.000 dB |
+| tuning/grid: train.backbone_lr_mult=0.3, train.lr=0.0001 | 23.0932 dB | 22.8647 dB | 0.229 dB | 0.334 dB |
+| tuning/grid: train.backbone_lr_mult=0.3, train.lr=0.001 | 23.0618 dB | 22.7551 dB | 0.307 dB | 0.482 dB |
+| tuning/grid: train.backbone_lr_mult=0.3, train.lr=0.0003 | 23.0281 dB | 22.7265 dB | 0.302 dB | 0.380 dB |
+| ResNet50 (M1 checkpoint) | 22.9424 dB | 22.8735 dB | 0.069 dB | 0.523 dB |
+| tuning/grid: train.backbone_lr_mult=0.1, train.lr=0.0003 | 22.9354 dB | 22.7377 dB | 0.198 dB | 0.467 dB |
+
+**captioning** — the metric of one run, epoch by epoch
+
+| Candidate | best epoch | runner-up epoch | gap | std (last 10 epochs) |
+|---|---:|---:|---:|---:|
+| ResNet50 encoder (M1 checkpoint) | 0.6044 | 0.5468 | 0.058 | 0.039 |
+| Scratch CNN encoder | 0.4983 | 0.4804 | 0.018 | 0.012 |
 <!-- /table -->
 
 **The selected models on the test split** (touched once per task, after the
