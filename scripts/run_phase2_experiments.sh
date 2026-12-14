@@ -7,6 +7,12 @@
 #   3. the final test evaluation is NOT here - the test split is touched
 #      once, after the winners are known (ADR-0011).
 #
+# Robustness: the matrix runs for many hours, and the environment it runs in
+# can be interrupted. Every job therefore
+#   * continues from <output_dir>/last.pt when it already exists (--resume),
+#   * is skipped when its log shows a finished run,
+#   * logs to outputs/logs/phase2/<job>.log.
+#
 # Concurrency: two jobs at a time. The colorization runs need 1.4-1.8 GB of
 # GPU memory each and the captioning runs 0.2 GB (plus up to 2.7 GB while the
 # embedding cache is built), so two jobs fit in the 5.69 GB of the RTX 3060.
@@ -22,6 +28,13 @@ LOGDIR=outputs/logs/phase2
 MAXJOBS=2
 STAGE="${1:-all}"
 
+# Each process gets a few threads instead of one per core: two concurrent
+# jobs with 16 threads each oversubscribe the 16 cores badly (load average 53
+# during the first attempt) and the data pipeline becomes the bottleneck.
+export OMP_NUM_THREADS=4
+export MKL_NUM_THREADS=4
+export TOKENIZERS_PARALLELISM=false
+
 mkdir -p "$LOGDIR"
 
 log() { echo "[$(date -Is)] $*" | tee -a "$LOGDIR/runner.log"; }
@@ -29,12 +42,19 @@ log() { echo "[$(date -Is)] $*" | tee -a "$LOGDIR/runner.log"; }
 run_job() {
   # run_job <name> <command...>
   local name="$1"; shift
+  local logfile="$LOGDIR/$name.log"
+
+  if grep -q "EXIT_CODE=" "$logfile" 2>/dev/null; then
+    log "SKIP  $name (already finished in a previous attempt)"
+    return 0
+  fi
+
   while [ "$(jobs -rp | wc -l)" -ge "$MAXJOBS" ]; do sleep 15; done
   log "START $name"
   (
-    "$@" > "$LOGDIR/$name.log" 2>&1
+    "$@" >> "$logfile" 2>&1
     local code=$?
-    echo "EXIT_CODE=$code" >> "$LOGDIR/$name.log"
+    echo "EXIT_CODE=$code" >> "$logfile"
     log "DONE  $name (exit $code)"
   ) &
 }
@@ -46,15 +66,15 @@ wait_all() {
 stage_backbones() {
   log "=== Stage 1: backbone comparison runs (full data, full epochs) ==="
   run_job colorize_scratch $PY -m src.cli train --task colorization \
-      --config configs/colorization_scratch.yaml
+      --config configs/colorization_scratch.yaml --resume
   run_job colorize_resnet50 $PY -m src.cli train --task colorization \
-      --config configs/colorization_resnet50.yaml
+      --config configs/colorization_resnet50.yaml --resume
   wait_all
 
   run_job caption_scratch $PY -m src.cli train --task captioning \
-      --config configs/captioning_scratch.yaml
+      --config configs/captioning_scratch.yaml --resume
   run_job caption_resnet50 $PY -m src.cli train --task captioning \
-      --config configs/captioning_resnet50.yaml
+      --config configs/captioning_resnet50.yaml --resume
   wait_all
 }
 

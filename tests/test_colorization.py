@@ -362,6 +362,50 @@ def test_best_checkpoint_tracks_highest_psnr(tmp_path):
     assert checkpoint["metadata"]["psnr"] == pytest.approx(best_psnr, rel=1e-6)
 
 
+def test_colorization_trainer_resumes_from_checkpoint(tmp_path):
+    """An interrupted run continues instead of restarting (see the runner)."""
+    model = build_colorization_model("scratch_cnn", verbose=False)
+    output_dir = tmp_path / "colorize"
+    trainer = ColorizationTrainer(
+        model,
+        _FakeColorLoader(),
+        _FakeColorLoader(),
+        {
+            "epochs": 1,
+            "run_name": "unit",
+            "output_dir": str(output_dir),
+            "optimizer": "adam",
+            "lr": 1e-3,
+            "scheduler": "none",
+            "progress": False,
+            "compute_ssim": False,
+        },
+    )
+    trainer.fit()
+    assert (output_dir / "last.pt").exists()
+
+    resumed_model = build_colorization_model("scratch_cnn", verbose=False)
+    resumed = ColorizationTrainer(
+        resumed_model,
+        _FakeColorLoader(),
+        _FakeColorLoader(),
+        {
+            "epochs": 2,
+            "run_name": "unit",
+            "output_dir": str(output_dir),
+            "optimizer": "adam",
+            "lr": 1e-3,
+            "scheduler": "none",
+            "progress": False,
+            "compute_ssim": False,
+        },
+    )
+    history = resumed.fit(resume_from=str(output_dir / "last.pt"))
+    # One epoch from the first run plus one from the resumed run.
+    assert len(history["train_loss"]) == 2
+    assert len(history["psnr"]) == 2
+
+
 # ---------------------------------------------------------------------------
 # Visualization (G4)
 # ---------------------------------------------------------------------------

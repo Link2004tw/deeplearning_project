@@ -481,7 +481,7 @@ def cmd_train_colorization(args):
     )
     print(f"Config: {args.config}")
     print(f"Task: colorization | Device: {device}")
-    pipeline.train(cfg, device=str(device))
+    pipeline.train(cfg, device=str(device), resume=bool(getattr(args, "resume", False)))
 
 
 def cmd_evaluate_colorization(args):
@@ -525,7 +525,7 @@ def cmd_train_captioning(args):
     )
     print(f"Config: {args.config}")
     print(f"Task: captioning | Device: {device}")
-    pipeline.train(cfg, device=str(device))
+    pipeline.train(cfg, device=str(device), resume=bool(getattr(args, "resume", False)))
 
 
 def cmd_evaluate_captioning(args):
@@ -616,6 +616,11 @@ def main():
         sub.add_argument("--epochs", type=int, default=None, help="Override the epoch count")
         sub.add_argument("--subset", type=int, default=None, help="Override the training subset size")
         sub.add_argument("--run-name", default=None, help="Override the run name")
+        sub.add_argument(
+            "--resume",
+            action="store_true",
+            help="Continue from <output_dir>/last.pt when it exists",
+        )
 
     # Train
     p_train = subparsers.add_parser("train", help="Train a model")
