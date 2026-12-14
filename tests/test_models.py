@@ -2,12 +2,19 @@ import torch
 import torch.nn as nn
 
 from src.models import ImageClassifier, ScratchCNN
+from src.models.registry import build_encoder
 
 
 def test_scratch_cnn_output_shape():
     model = ScratchCNN(feature_dim=128)
     logits = model(torch.randn(2, 3, 128, 128))
     assert logits.shape == (2, 128)
+
+
+def test_scratch_encoder_accepts_and_ignores_pretrained():
+    """A config that sets `pretrained: false` for every encoder must work."""
+    encoder = build_encoder("scratch_cnn", feature_dim=128, pretrained=False)
+    assert encoder(torch.randn(2, 3, 64, 64)).shape == (2, 128)
 
 
 def test_classifier_output_shape():
