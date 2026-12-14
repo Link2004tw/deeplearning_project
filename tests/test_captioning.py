@@ -316,6 +316,44 @@ def test_caption_trainer_selects_lowest_val_loss(tmp_path):
     assert checkpoint["val_loss"] == pytest.approx(min(history["val_loss"]), rel=1e-6)
 
 
+def test_caption_trainer_resumes_from_checkpoint(tmp_path):
+    """An interrupted run continues instead of restarting (see the runner)."""
+    vocab = Vocabulary(min_freq=1)
+    vocab.build(["a bird is brown", "a red bird"])
+    output_dir = tmp_path / "caption"
+
+    def make_trainer(epochs):
+        model = build_captioning_model(
+            vocab_size=len(vocab),
+            encoder_name="scratch_cnn",
+            encoder_feature_dim=8,
+            encoder_kwargs={"feature_dim": 8},
+            decoder_kwargs={"embed_dim": 16, "hidden_dim": 32},
+            verbose=False,
+        )
+        return CaptionTrainer(
+            model,
+            _FakeCaptionLoader(vocab_size=len(vocab)),
+            _FakeCaptionLoader(vocab_size=len(vocab)),
+            {
+                "epochs": epochs,
+                "run_name": "unit",
+                "output_dir": str(output_dir),
+                "optimizer": "adam",
+                "lr": 1e-3,
+                "scheduler": "none",
+                "progress": False,
+            },
+            vocab=vocab,
+        )
+
+    make_trainer(1).fit()
+    assert (output_dir / "last.pt").exists()
+
+    history = make_trainer(2).fit(resume_from=str(output_dir / "last.pt"))
+    assert len(history["train_loss"]) == 2
+
+
 # ---------------------------------------------------------------------------
 # Visualization (G6)
 # ---------------------------------------------------------------------------

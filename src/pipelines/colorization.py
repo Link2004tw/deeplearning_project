@@ -64,8 +64,16 @@ def train(
     cfg: Dict[str, Any],
     device: Optional[str] = None,
     tracker: Optional[Any] = None,
+    resume: bool = False,
 ) -> Dict[str, Any]:
-    """Train a colorization model and evaluate it on the validation split."""
+    """Train a colorization model and evaluate it on the validation split.
+
+    Args:
+        cfg: the run config.
+        device: torch device string.
+        tracker: optional tracker (built from the config when omitted).
+        resume: continue from ``<output_dir>/last.pt`` when it exists.
+    """
     dev = _device(device)
     data_cfg = dict(cfg.get("data", {}) or {})
     train_cfg = dict(cfg.get("train", {}) or {})
@@ -103,7 +111,9 @@ def train(
         rebalance_bins=meta["rebalance_bins"],
         sample_batch=sample_batch,
     )
-    history = trainer.fit()
+    history = trainer.fit(
+        resume_from=str(trainer.output_dir / "last.pt") if resume else None
+    )
 
     metrics = evaluate_colorization(
         model,

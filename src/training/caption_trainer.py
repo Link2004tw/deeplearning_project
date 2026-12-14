@@ -352,6 +352,7 @@ class CaptionTrainer:
                 "bleu1": val_metrics.get("bleu1"),
                 "bleu4": val_metrics.get("bleu4"),
                 "rouge_l": val_metrics.get("rouge_l"),
+                "history": self.history,
             },
         }
 
@@ -393,10 +394,44 @@ class CaptionTrainer:
     # Fit
     # ------------------------------------------------------------------
 
-    def fit(self) -> Dict[str, List[float]]:
-        """Train for ``epochs`` epochs; returns the history dict."""
+    def fit(self, resume_from: Optional[str] = None) -> Dict[str, List[float]]:
+        """Train for ``epochs`` epochs; returns the history dict.
+
+        Args:
+            resume_from: optional path to a ``last.pt`` checkpoint; training
+                continues with the next epoch instead of restarting.
+        """
         self.output_dir.mkdir(parents=True, exist_ok=True)
-        for epoch in range(1, self.epochs + 1):
+        start_epoch = 1
+
+        if resume_from:
+            checkpoint_path = Path(resume_from)
+            if checkpoint_path.exists():
+                checkpoint = torch.load(
+                    checkpoint_path, map_location=self.device, weights_only=False
+                )
+                self.model.load_state_dict(checkpoint["model_state_dict"])
+                if checkpoint.get("optimizer_state_dict"):
+                    self.optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
+                if self.scheduler is not None and checkpoint.get("scheduler_state_dict"):
+                    self.scheduler.load_state_dict(checkpoint["scheduler_state_dict"])
+                self.best_metric = checkpoint.get("best_metric", self.best_metric)
+                self.best_epoch = checkpoint.get("best_epoch", 0)
+                saved_history = (checkpoint.get("metadata") or {}).get("history")
+                if saved_history:
+                    for key, values in saved_history.items():
+                        if key in self.history:
+                            self.history[key] = list(values)
+                start_epoch = int(checkpoint.get("epoch", 0)) + 1
+                print(
+                    f"Resumed from {checkpoint_path} - continuing at epoch "
+                    f"{start_epoch}/{self.epochs} (best {self.monitor}="
+                    f"{self.best_metric:.4f} @ epoch {self.best_epoch})"
+                )
+            else:
+                print(f"Resume checkpoint not found ({checkpoint_path}), starting fresh.")
+
+        for epoch in range(start_epoch, self.epochs + 1):
             # Warmup runs *before* the epoch it applies to (mirrors M1).
             in_warmup = (
                 self._warmup_scheduler is not None and epoch <= self.warmup_epochs
