@@ -8,6 +8,7 @@ from src.tuning.search_space import SearchSpace
 from src.tuning.compare import TrialResult
 from src.tuning.grid_search import (
     DEFAULT_METRIC_NAMES,
+    call_builder,
     load_completed_trials,
     trial_fieldnames,
     trial_signature,
@@ -32,7 +33,7 @@ class RandomSearcher:
     def run(
         self,
         base_cfg: Dict[str, Any],
-        build_and_train_fn: Callable[[Dict[str, Any]], Dict[str, float]],
+        build_and_train_fn: Callable[..., Dict[str, float]],
         n_trials: int,
         output_dir: str = "outputs/tuning",
         metric_names: Optional[List[str]] = None,
@@ -41,7 +42,9 @@ class RandomSearcher:
 
         Args:
             base_cfg: base configuration every trial is merged onto.
-            build_and_train_fn: injected training strategy.
+            build_and_train_fn: injected training strategy. It is called with
+                the merged configuration and (when it accepts a second
+                argument) the id of the trial.
             n_trials: number of trials to run.
             output_dir: where the trial CSV is written.
             metric_names: metric columns of the CSV (defaults to the M1
@@ -54,6 +57,7 @@ class RandomSearcher:
         fieldnames = trial_fieldnames(metric_names, list(self.search_space.params.keys()))
 
         results = []
+        failures: List[str] = []
         # One handle for the whole run; each row is flushed immediately so a
         # crash cannot lose finished trials. Trials that already have a row
         # (an earlier, interrupted run) are reused instead of repeated - the
@@ -92,12 +96,16 @@ class RandomSearcher:
 
                 start_time = time.time()
                 try:
-                    metrics = build_and_train_fn(cfg)
+                    metrics = call_builder(build_and_train_fn, cfg, trial_id)
                 except Exception as e:
-                    metrics = {name: 0.0 for name in metric_names}
-                    metrics["error"] = str(e)
+                    # A failed trial is not recorded (it has no result) and
+                    # the search reports the failure at the end, so the job
+                    # can be retried.
+                    failures.append(f"trial {trial_id}: {e}")
+                    print(f"[random] trial {trial_id} FAILED: {e}", flush=True)
                     if self.tracker:
                         self.tracker.log_metrics({"error": str(e)}, step=trial_id)
+                    continue
 
                 elapsed = time.time() - start_time
                 metrics.setdefault("time_s", elapsed)
@@ -127,5 +135,11 @@ class RandomSearcher:
                     elapsed,
                 )
                 f.flush()
+
+        if failures:
+            raise RuntimeError(
+                f"{len(failures)} random trial(s) failed and must be run again: "
+                + "; ".join(failures)
+            )
 
         return results

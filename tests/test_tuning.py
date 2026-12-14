@@ -242,6 +242,120 @@ def test_random_searcher_skips_trials_that_are_already_recorded(tmp_path):
 
 
 # ---------------------------------------------------------------------------
+# The trial id: a restarted search must not write two trials into the same
+# checkpoint directory
+# ---------------------------------------------------------------------------
+
+
+class _RecordingTrainer:
+    """Records the trial id it was called with."""
+
+    def __init__(self):
+        self.ids = []
+
+    def __call__(self, cfg, trial_id=0):
+        self.ids.append(trial_id)
+        return {"psnr": 20.0 + trial_id, "val_loss": 0.5, "ssim": 0.6, "time_s": 1.0}
+
+
+def test_the_searcher_passes_the_trial_id(tmp_path):
+    space = SearchSpace({
+        "train.lr": ParamSpec(ParamType.CATEGORICAL, values=[0.001, 0.01, 0.1]),
+    })
+    trainer = _RecordingTrainer()
+    GridSearcher(space).run(
+        base_cfg={"epochs": 1},
+        build_and_train_fn=trainer,
+        output_dir=str(tmp_path / "tuning"),
+        metric_names=["psnr", "val_loss", "ssim"],
+    )
+    assert trainer.ids == [0, 1, 2]
+
+
+def test_a_restarted_search_keeps_the_trial_ids(tmp_path):
+    """The skipped trials do not shift the ids of the remaining ones."""
+    space = SearchSpace({
+        "train.lr": ParamSpec(ParamType.CATEGORICAL, values=[0.001, 0.01, 0.1]),
+    })
+    output_dir = tmp_path / "tuning"
+
+    # The first run stops after the first trial (it crashed).
+    class _CrashingTrainer:
+        def __init__(self):
+            self.ids = []
+
+        def __call__(self, cfg, trial_id=0):
+            self.ids.append(trial_id)
+            if trial_id >= 1:
+                raise RuntimeError("boom")
+            return {"psnr": 20.0, "val_loss": 0.5, "ssim": 0.6, "time_s": 1.0}
+
+    crashing = _CrashingTrainer()
+    with pytest.raises(RuntimeError):
+        GridSearcher(space).run(
+            base_cfg={"epochs": 1},
+            build_and_train_fn=crashing,
+            output_dir=str(output_dir),
+            metric_names=["psnr", "val_loss", "ssim"],
+        )
+    # The search continues after a failed trial, but the failed trials are not
+    # recorded: they have no result and must be run again.
+    assert crashing.ids == [0, 1, 2]
+
+    # The restarted search skips the recorded trial and continues with the
+    # *same* ids - the checkpoint directories stay stable.
+    trainer = _RecordingTrainer()
+    GridSearcher(space).run(
+        base_cfg={"epochs": 1},
+        build_and_train_fn=trainer,
+        output_dir=str(output_dir),
+        metric_names=["psnr", "val_loss", "ssim"],
+    )
+    assert trainer.ids == [1, 2]
+
+
+def test_a_callback_without_a_trial_id_still_works(tmp_path):
+    space = SearchSpace({
+        "train.lr": ParamSpec(ParamType.CATEGORICAL, values=[0.001, 0.01]),
+    })
+    trainer = _M2Trainer()  # __call__(self, cfg)
+    GridSearcher(space).run(
+        base_cfg={"epochs": 1},
+        build_and_train_fn=trainer,
+        output_dir=str(tmp_path / "tuning"),
+        metric_names=["psnr", "val_loss", "ssim"],
+    )
+    assert trainer.call_count == 2
+
+
+def test_a_failed_trial_is_not_recorded_and_the_search_fails(tmp_path):
+    """A failed trial has no result - it must be run again, not counted."""
+    space = SearchSpace({
+        "train.lr": ParamSpec(ParamType.CATEGORICAL, values=[0.001, 0.01]),
+    })
+    output_dir = tmp_path / "tuning"
+
+    def builder(cfg, trial_id=0):
+        if trial_id == 1:
+            raise RuntimeError("boom")
+        return {"psnr": 20.0, "val_loss": 0.5, "ssim": 0.6, "time_s": 1.0}
+
+    with pytest.raises(RuntimeError):
+        GridSearcher(space).run(
+            base_cfg={"epochs": 1},
+            build_and_train_fn=builder,
+            output_dir=str(output_dir),
+            metric_names=["psnr", "val_loss", "ssim"],
+        )
+
+    import csv
+
+    with open(output_dir / "grid_search_trials.csv") as f:
+        rows = list(csv.DictReader(f))
+    assert [r["trial_id"] for r in rows] == ["0"]
+
+
+# ---------------------------------------------------------------------------
 # Scheduler state: only the progress of a schedule may be restored
 # ---------------------------------------------------------------------------
 
