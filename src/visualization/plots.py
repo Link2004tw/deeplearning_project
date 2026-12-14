@@ -106,6 +106,58 @@ def plot_training_curves(
     return fig
 
 
+def plot_task_curves(
+    history: Dict[str, List[float]],
+    metric_key: str,
+    metric_label: str,
+    title: str = "Training curves",
+    figsize: Tuple[int, int] = (12, 4),
+    save_path: Optional[str] = None,
+) -> plt.Figure:
+    """Train/validation loss and the task metric over the epochs.
+
+    A task-agnostic version of :func:`plot_training_curves` (which is
+    classification-specific): the M2 tasks have no accuracy, they have a
+    PSNR (colorization) or a BLEU (captioning).
+    """
+    fig, axes = plt.subplots(1, 2, figsize=figsize)
+    epochs = list(range(1, len(history.get("train_loss", [])) + 1))
+
+    axes[0].plot(epochs, history.get("train_loss", []), label="Train loss", marker="o")
+    axes[0].plot(epochs, history.get("val_loss", []), label="Validation loss", marker="s")
+    axes[0].set_xlabel("Epoch")
+    axes[0].set_ylabel("Loss")
+    axes[0].set_title("Loss")
+    axes[0].legend()
+    axes[0].grid(True, alpha=0.3)
+
+    metric_values = history.get(metric_key, [])
+    if metric_values:
+        axes[1].plot(epochs, metric_values, label=f"Validation {metric_label}", marker="o")
+        axes[1].set_xlabel("Epoch")
+        axes[1].set_ylabel(metric_label)
+        axes[1].set_title(metric_label)
+        axes[1].legend()
+        axes[1].grid(True, alpha=0.3)
+    else:
+        axes[1].set_title(f"{metric_label} (not logged)")
+        axes[1].axis("off")
+
+    if "lr" in history and history["lr"]:
+        twin = axes[0].twinx()
+        twin.plot(epochs, history["lr"], color="grey", alpha=0.5, linestyle="--")
+        twin.set_ylabel("learning rate")
+        twin.tick_params(axis="y", labelleft=False)
+
+    fig.suptitle(title)
+    plt.tight_layout()
+
+    if save_path:
+        fig.savefig(save_path, dpi=200, bbox_inches="tight")
+
+    return fig
+
+
 def plot_model_comparison(
     results: Dict[str, Dict[str, float]],
     metrics: Optional[List[str]] = None,
