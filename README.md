@@ -162,6 +162,28 @@ python -m src.cli tune --task captioning --config configs/tuning_captioning_rand
 Trial results land in `outputs/tuning/<task>/` (`*_trials.csv` with one row
 per trial, plus the grid-vs-random comparison table and plots).
 
+A trial that already has a row in the trial CSV is not repeated, so an
+interrupted search continues where it stopped.
+
+## Reproducing the whole Milestone 2 matrix
+
+```bash
+# backbones first, then the two tuning protocols (one job at a time)
+bash scripts/run_phase2_experiments.sh all
+
+# the final test evaluation: the test split is touched once per task,
+# after the winners are known
+bash scripts/run_final_evaluation.sh \
+    --colorization outputs/checkpoints/colorize_resnet50/best.pt \
+    --captioning   outputs/checkpoints/caption_resnet50/best.pt
+
+# refresh the result tables of the report from the run artifacts
+PYTHONPATH=. .venv/bin/python scripts/build_report_tables.py
+```
+
+The runner resumes an interrupted run from `last.pt` and skips the jobs that
+already finished, so it can be started again after a crash.
+
 ## Milestone 2 Results
 
 | Task | Model | Metric | Value | Baseline |
@@ -171,6 +193,9 @@ per trial, plus the grid-vs-random comparison table and plots).
 
 *(Numbers are filled in from the tracked runs; every row above is reproduced
 by the commands in this file.)*
+
+The full report — including the literature comparison, the failure analysis
+and the final model selection — is in [`docs/report.md`](docs/report.md).
 
 ---
 
@@ -200,9 +225,10 @@ python -m src.cli evaluate --config configs/cls_resnet50_reg.yaml --checkpoint o
 
 ```
 configs/            run configs (classification + colorization + captioning + tuning)
-docs/               design ADRs and glossary for Milestone 2
+docs/               design ADRs, glossary, spike report and the project report
 handoff/            Milestone 1 handoff bundle (metrics, weights, figures, logs)
 notebooks/          experiments only, no library code
+scripts/            experiment matrix, final evaluation, report tables, benchmarks
 src/data/           dataset, transforms, EDA, Lab pipeline, captioning pipeline
 src/models/         BaseEncoder, ImageClassifier, encoder registry, U-Net, caption decoder
 src/training/       Trainer, ColorizationTrainer, CaptionTrainer, experiment tracking
