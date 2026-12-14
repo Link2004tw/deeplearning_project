@@ -85,3 +85,25 @@ def merge_checkpoint_config(
             + ", ".join(changed)
         )
     return merged
+
+
+def load_state_dict(model: Any, state: Dict[str, Any], checkpoint_path: str = "") -> None:
+    """Load the weights of a checkpoint into a model - with a clear error.
+
+    A checkpoint whose weights do not fit the model means that the model was
+    built from the wrong configuration (usually a checkpoint that does not
+    carry its own config, evaluated with the config file of another run).
+    The raw PyTorch error ("size mismatch for ...") does not say that, so it
+    is replaced by a message that names the cause and the way out.
+    """
+    try:
+        model.load_state_dict(state["model_state_dict"])
+    except RuntimeError as e:
+        where = f" ({checkpoint_path})" if checkpoint_path else ""
+        raise RuntimeError(
+            f"The weights of the checkpoint{where} do not fit the model that "
+            f"was built from the configuration. The checkpoint has to carry "
+            f"the configuration it was trained with - "
+            f"`scripts/backfill_checkpoint_configs.py` adds it to the older "
+            f"checkpoints. Original error: {e}"
+        ) from e

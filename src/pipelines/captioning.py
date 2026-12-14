@@ -23,7 +23,7 @@ from src.evaluation.captioning import (
 from src.models.captioning import build_captioning_model
 from src.training.caption_trainer import CaptionTrainer
 from src.training.tracking import build_tracker_from_config
-from src.utils.checkpoint_config import merge_checkpoint_config
+from src.utils.checkpoint_config import load_state_dict, merge_checkpoint_config
 from src.utils.seed import seed_everything
 from src.visualization.captioning import plot_caption_samples
 from src.visualization.plots import plot_task_curves
@@ -268,7 +268,7 @@ def evaluate(
     references = meta["references"][split]
 
     model = _model_from_config(cfg, meta["vocab_size"], meta["embedding_dim"], verbose=False).to(dev)
-    model.load_state_dict(state["model_state_dict"])
+    load_state_dict(model, state, checkpoint)
 
     gen_cfg = dict(cfg.get("generation", {}) or {})
     beam_size = int(gen_cfg.get("beam_size", 1))

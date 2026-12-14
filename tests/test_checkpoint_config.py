@@ -8,6 +8,7 @@ import pytest
 
 from src.utils.checkpoint_config import (
     checkpoint_config,
+    load_state_dict,
     merge_checkpoint_config,
 )
 
@@ -71,6 +72,31 @@ def test_checkpoint_config_of_a_file_without_a_config(tmp_path):
     path = tmp_path / "best.pt"
     torch.save({"model_state_dict": {}}, path)
     assert checkpoint_config(str(path)) is None
+
+
+def test_a_mismatching_checkpoint_gives_a_readable_error():
+    """A wrong config file must not end in a raw PyTorch shape error."""
+    import torch
+
+    model = torch.nn.Linear(4, 3)
+    state = {"model_state_dict": {"weight": torch.zeros(3, 5), "bias": torch.zeros(3)}}
+
+    with pytest.raises(RuntimeError) as excinfo:
+        load_state_dict(model, state, "outputs/checkpoints/colorize_scratch/best.pt")
+
+    message = str(excinfo.value)
+    assert "colorize_scratch" in message
+    assert "backfill_checkpoint_configs" in message
+    # The original error is kept.
+    assert "size mismatch" in message
+
+
+def test_a_matching_checkpoint_is_loaded():
+    import torch
+
+    model = torch.nn.Linear(4, 3)
+    state = {"model_state_dict": model.state_dict()}
+    load_state_dict(model, state, "unused.pt")
 
 
 def test_the_caption_trainer_stores_the_full_config(tmp_path):
