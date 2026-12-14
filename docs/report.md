@@ -44,16 +44,17 @@ a class label?**
 <!-- table:colorization_val -->
 | Model | PSNR (dB) | SSIM | L1 (ab) |
 |---|---:|---:|---:|
-| Scratch CNN (ours) | (not finished yet) | | |
-| ResNet50 (ours, M1 checkpoint) | 22.81 | 0.917 | 0.092 |
+| Scratch CNN (ours) | 23.23 | 0.926 | 0.088 |
+| ResNet50 (ours, M1 checkpoint) | 22.94 | 0.920 | 0.088 |
 | *Grayscale input (baseline)* | *21.18* | *0.921* | - |
 <!-- /table -->
 
 <!-- table:captioning_val -->
 | Encoder | BLEU-1 | BLEU-2 | BLEU-3 | BLEU-4 | ROUGE-L |
 |---|---:|---:|---:|---:|---:|
-| Scratch CNN encoder (ours) | (not finished yet) | | | | |
-| ResNet50 encoder (ours, M1 checkpoint) | 0.870 | 0.703 | 0.539 | 0.407 | 0.556 |
+| Scratch CNN encoder (ours) | 0.885 | 0.744 | 0.603 | 0.477 | 0.591 |
+| ResNet50 encoder (ours, M1 checkpoint) | 0.870 | 0.729 | 0.597 | 0.480 | 0.588 |
+| *Trivial baseline (most frequent caption)* | *0.873* | *0.767* | *0.666* | *0.565* | *0.692* |
 <!-- /table -->
 
 *(the tables above are filled from the validation runs; the final test numbers
@@ -254,7 +255,7 @@ to beat.
 | Optimizer | AdamW, lr 1e-3 (epoch 1: 5e-4 warm-up), wd 1e-4 | same |
 | Schedule | 2 warm-up epochs + cosine to 1e-5, 30 epochs | same |
 | Early stopping | monitor val cross-entropy, patience 8, min 5 epochs | same |
-| Best checkpoint | min validation CE (ADR-0019) | same |
+| Best checkpoint | max validation BLEU-4 (ADR-0025); the cross-entropy stops the training | same |
 
 <!-- table:captioning_val -->
 <!-- /table -->
@@ -350,17 +351,34 @@ caption samples, the confusion matrices in M1).
 |---|---|---|
 | **BLEU-1..4** | `nltk`'s corpus BLEU against the 10 reference captions of each image | n-gram precision with brevity penalty. With 10 references per image BLEU is generous; BLEU-4 is the strictest number. |
 | **ROUGE-L** | Longest-common-subsequence F-measure (hand-implemented, `src/evaluation/captioning.py`) | Rewards the *order* of the words. The literature (Forbes et al. 2019) finds ROUGE-L correlates best with human judgement. |
-| **Validation CE** | Masked cross-entropy of the teacher-forced decoder | The training objective; the checkpoint selection metric (ADR-0019). |
+| **Validation CE** | Masked cross-entropy of the teacher-forced decoder | The training objective; it drives the **early stopping** (it is smooth) and is logged every epoch. |
+| **Generated length / brevity penalty** | Mean number of generated tokens, mean reference length, and the BLEU brevity penalty `exp(1 − ref_len/hyp_len)` | Corpus BLEU multiplies every n-gram precision by this penalty, so a decoder that stops early loses a large part of its score. These numbers are reported with every BLEU so that the score can be read. |
 
 **The selection metric and the reported metric do not coincide.** The
-captioning checkpoint is selected by the lowest validation cross-entropy, but
-the *generation* metric of that checkpoint is not the highest one of the run:
-the best-CE epoch (11) reached BLEU-4 0.480, while epoch 10 — with a
-cross-entropy only 0.0014 higher — reached BLEU-4 0.547. We keep the CE-based
-selection (it is the training objective, it is computed on every caption of
-the split, and it is far less noisy than a corpus BLEU over 600 greedy
-decodes) and report the BLEU of the *selected* checkpoint. Switching to "best
-BLEU" would be selecting on the test-like quantity we want to report.
+cross-entropy and the BLEU-4 of the *same* run disagree by up to 0.12:
+
+| epoch | val CE (lower is better) | BLEU-4 |
+|---:|---:|---:|
+| 5 | 1.7331 | **0.6044** |
+| 10 | 1.6953 | 0.5468 |
+| 11 | **1.6939** | 0.4801 |
+| 19 | 1.7177 | 0.4707 |
+
+(frozen ResNet50 encoder, full data, seed 42)
+
+The cross-entropy keeps improving while BLEU-4 jumps around, because the
+brevity penalty makes the score depend on how long the greedy sentences are.
+We therefore **separate the two roles** (ADR-0025): the early stopping watches
+the cross-entropy, and the checkpoint that is reported and evaluated is the
+best epoch of the **validation BLEU-4** — the metric we claim. The selection
+happens on the validation split only; the test split is still touched once
+(ADR-0011).
+
+**The trivial baseline is strong.** The "most frequent training caption"
+baseline reaches BLEU-4 0.565 / ROUGE-L 0.692 on the same validation split:
+with ten references per image, a generic sentence matches *something* in most
+reference sets. A captioning model on this dataset is only meaningful if it
+beats that baseline — see section 11.7.
 
 ---
 
@@ -431,7 +449,10 @@ the same kind of architecture.
 | Grayscale input (copy the input, predict no colour) | PSNR 21.18 dB, SSIM 0.921 | — |
 | M1 scratch encoder | — | val BLEU-4 (section 4.3) |
 | M1 ResNet50 encoder | — | val BLEU-4 (section 4.3) |
-| Most frequent caption (trivial text baseline) | — | computed by the captioning evaluator and stored with the metrics |
+| Trivial baseline: the most frequent training caption | — | BLEU-4 0.565, ROUGE-L 0.692 on the validation split (reported with every captioning evaluation) |
+
+The captioning baseline is not a formality: on this dataset it is **strong**,
+and a model that does not beat it has not learned to look at the image.
 
 ---
 
@@ -449,6 +470,7 @@ the same kind of architecture.
 |---|---:|---:|---:|---:|---:|
 | Scratch CNN encoder (ours) | (not evaluated yet) | | | | |
 | ResNet50 encoder (ours, M1 checkpoint) | (not evaluated yet) | | | | |
+| *Trivial baseline (most frequent caption)* | *0.873* | *0.767* | *0.666* | *0.565* | *0.692* |
 <!-- /table -->
 
 *(filled after the final test evaluation; the test split is touched once per
@@ -518,7 +540,39 @@ runner therefore runs **one job at a time**.
   *points per decade*: the intended 6-cell grid would have exploded into
   40,004 (colorization) and 118,176 (captioning) cells.
 
-### 11.6 Limitations
+### 11.7 The trivial captioning baseline beats the cross-entropy-selected model
+
+The evaluation reports a trivial baseline next to the model: the **most
+frequent caption of the training split**, used for every image. On our
+validation split that single sentence reaches **BLEU-4 0.565 / ROUGE-L 0.692**,
+while the checkpoint our first selection rule produced (lowest validation
+cross-entropy) reached **BLEU-4 0.480 / ROUGE-L 0.588** — *below* the
+baseline.
+
+Two separate things were wrong, and both are fixed:
+
+1. **The selection rule picked the wrong checkpoint.** The cross-entropy and
+   BLEU-4 disagree by up to 0.12 within one run (section 7.2), and the
+   cross-entropy-selected checkpoint was the one that lost to the baseline.
+   The checkpoint is now selected by the validation BLEU-4, the metric we
+   actually report (ADR-0025); the cross-entropy keeps stopping the training.
+2. **The metric itself rewards generic sentences.** With ten references per
+   image, a generic caption partially matches many reference sets, so the
+   brevity penalty and the multi-reference precision both favour a safe,
+   generic sentence. The literature sees the same effect: on CUB-200 the
+   "Most Frequent" baseline reaches ROUGE-L 0.38 while a plain CNN+LSTM
+   reaches 0.37 (Forbes et al. 2019).
+
+What this means for the project: a BLEU number on CUB-200 has to be read
+*against* the constant-caption baseline, not against zero. Our best run does
+beat it on validation (BLEU-4 0.604 at epoch 5), but the margin is small
+(+0.04) and the metric is volatile, so the final claim is deliberately
+modest: our decoder is only slightly better than saying the most common
+sentence. The obvious upgrades — beam search, an attention over the feature
+maps, and a discriminator that punishes generic captions — are the first
+things we would try with more GPU time.
+
+### 11.8 Limitations
 
 * **One seed.** Every number is a single run with seed 42; no confidence
   intervals. With the GPU budget of one laptop we preferred more trials over

@@ -126,7 +126,26 @@ def captioning_val_table() -> str:
             f"{fmt(m.get('bleu3'))} | {fmt(m.get('bleu4'))} | "
             f"{fmt(m.get('rouge_l'))} |"
         )
+    lines.extend(_captioning_baseline_rows("caption_resnet50", "caption_scratch"))
     return "\n".join(lines)
+
+
+def _captioning_baseline_rows(*runs: str) -> List[str]:
+    """The trivial baseline row (the most frequent training caption).
+
+    The baseline is the same for every run of a split, so the first run whose
+    metrics file carries it is used.
+    """
+    for run in runs:
+        m = load_metrics(f"{run}_val") or load_metrics(f"{run}_test")
+        if m and "baseline_bleu4" in m:
+            return [
+                f"| *Trivial baseline (most frequent caption)* | "
+                f"*{fmt(m.get('baseline_bleu1'))}* | *{fmt(m.get('baseline_bleu2'))}* | "
+                f"*{fmt(m.get('baseline_bleu3'))}* | *{fmt(m.get('baseline_bleu4'))}* | "
+                f"*{fmt(m.get('baseline_rouge_l'))}* |"
+            ]
+    return []
 
 
 def captioning_test_table() -> str:
@@ -148,6 +167,7 @@ def captioning_test_table() -> str:
             f"{fmt(m.get('bleu3'))} | {fmt(m.get('bleu4'))} | "
             f"{fmt(m.get('rouge_l'))} |"
         )
+    lines.extend(_captioning_baseline_rows("caption_resnet50", "caption_scratch"))
     return "\n".join(lines)
 
 
