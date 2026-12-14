@@ -40,7 +40,14 @@ def _build_scratch_cnn(
     feature_dim: int = 512,
     in_channels: int = 3,
     dropout: float = 0.3,
+    pretrained: bool = False,
 ) -> BaseEncoder:
+    """Build the scratch CNN.
+
+    ``pretrained`` is accepted and ignored: the scratch encoder has no
+    pretrained weights, but a config that sets ``pretrained: false`` for every
+    encoder (which is what the captioning config does) must not crash on it.
+    """
     from .scratch_cnn import ScratchCNN
     return ScratchCNN(
         feature_dim=feature_dim,
