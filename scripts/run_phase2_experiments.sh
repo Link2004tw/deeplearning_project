@@ -45,7 +45,9 @@ run_job() {
   local name="$1"; shift
   local logfile="$LOGDIR/$name.log"
 
-  if grep -q "EXIT_CODE=" "$logfile" 2>/dev/null; then
+  # Only a job that finished *successfully* is skipped; a failed job (exit
+  # code != 0) must be retried, and a job without a log simply starts.
+  if grep -q "EXIT_CODE=0" "$logfile" 2>/dev/null; then
     log "SKIP  $name (already finished in a previous attempt)"
     return 0
   fi
