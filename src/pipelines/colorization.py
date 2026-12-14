@@ -28,7 +28,7 @@ from src.evaluation.colorization import (
 from src.models import build_colorization_model
 from src.training.colorization_trainer import ColorizationTrainer
 from src.training.tracking import build_tracker_from_config
-from src.utils.checkpoint_config import merge_checkpoint_config
+from src.utils.checkpoint_config import load_state_dict, merge_checkpoint_config
 from src.utils.seed import seed_everything
 from src.visualization.colorization import plot_colorization_grid
 from src.visualization.plots import plot_task_curves
@@ -217,7 +217,7 @@ def evaluate(
     loader = loaders[split]
 
     model = _model_from_config(cfg, verbose=False).to(dev)
-    model.load_state_dict(state["model_state_dict"])
+    load_state_dict(model, state, checkpoint)
 
     metrics = evaluate_colorization(
         model,
