@@ -50,6 +50,12 @@ train:
     mode: min
     patience: 8
     min_epochs: 5
+  # The checkpoint that is reported is the best one of the metric we report
+  # (BLEU-4 on the validation split); the early stopping keeps watching the
+  # cross-entropy, which is far smoother (ADR-0025).
+  select_metric:
+    name: bleu4
+    mode: max
 
 tracking:
   backend: mlflow

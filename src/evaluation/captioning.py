@@ -7,6 +7,7 @@ by hand: LCS-based F1 between the hypothesis and the best-matching reference.
 
 from __future__ import annotations
 
+import math
 from collections import Counter
 from typing import Dict, List, Sequence
 
@@ -48,6 +49,42 @@ def corpus_bleu_scores(
             corpus_bleu(ref_tokens, hyp_tokens, weights=weights, smoothing_function=smoothing)
         )
     return scores
+
+
+def length_diagnostics(
+    references: Sequence[Sequence[str]],
+    hypotheses: Sequence[str],
+) -> Dict[str, float]:
+    """How long are the generated captions, and how does that hit BLEU?
+
+    Corpus BLEU contains a brevity penalty: if the generated captions are
+    shorter than the references, every BLEU score is multiplied by
+    ``exp(1 - ref_len / hyp_len)``. On this dataset a decoder that stops early
+    loses a large part of its BLEU, so the length statistics are reported next
+    to the BLEU scores - they are what makes a BLEU number interpretable.
+    """
+    ref_lengths = []
+    for refs in references:
+        token_lists = [tokenize(r) for r in refs]
+        if token_lists:
+            ref_lengths.append(min(len(t) for t in token_lists))
+    hyp_lengths = [len(tokenize(h)) for h in hypotheses]
+    hyp_total = sum(hyp_lengths)
+    ref_total = sum(ref_lengths)
+    brevity_penalty = 1.0
+    if hyp_total and ref_total and hyp_total < ref_total:
+        brevity_penalty = math.exp(1 - ref_total / hyp_total)
+    return {
+        "mean_generated_length": float(sum(hyp_lengths) / len(hyp_lengths))
+        if hyp_lengths
+        else 0.0,
+        "mean_reference_length": float(sum(ref_lengths) / len(ref_lengths))
+        if ref_lengths
+        else 0.0,
+        "brevity_penalty": brevity_penalty,
+        "generated_length_total": float(hyp_total),
+        "reference_length_total": float(ref_total),
+    }
 
 
 def _lcs_length(a: Sequence[str], b: Sequence[str]) -> int:
@@ -170,6 +207,7 @@ def evaluate_trivial_baseline(
     ]
     scores["rouge_l"] = float(sum(rouge_scores) / len(rouge_scores)) if rouge_scores else 0.0
     scores["n_samples"] = float(len(hypotheses))
+    scores.update(length_diagnostics(references, hypotheses))
     return scores
 
 
@@ -210,4 +248,5 @@ def evaluate_captioning(
     ]
     scores["rouge_l"] = float(sum(rouge_scores) / len(rouge_scores)) if rouge_scores else 0.0
     scores["n_samples"] = float(len(generated))
+    scores.update(length_diagnostics(references, generated))
     return scores
