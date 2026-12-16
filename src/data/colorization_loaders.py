@@ -1,5 +1,7 @@
-from torch.utils.data import DataLoader
+from __future__ import annotations
+
 from src.data.colorization_dataset import MEAN, STD, ColorizationDataset
+from src.data.dataset import make_loader
 from src.data.load_data import load_data
 from src.data.splits import make_split
 
@@ -21,10 +23,10 @@ def build_colorization_dataloaders(data_cfg: dict, colorization_cfg: dict | None
     val_ds = ColorizationDataset(train_hf, val_idx, size, False, mode)
     test_ds = ColorizationDataset(test_hf, range(len(test_hf)), size, False, mode)
 
-    bs, nw = data_cfg.get("batch_size", 32), data_cfg.get("num_workers", 0)
-    return (DataLoader(train_ds, bs, shuffle=True, num_workers=nw),
-            DataLoader(val_ds, bs, shuffle=False, num_workers=nw),
-            DataLoader(test_ds, bs, shuffle=False, num_workers=nw))
+    bs, nw, seed = data_cfg.get("batch_size", 32), data_cfg.get("num_workers", 0), data_cfg.get("seed", 42)
+    return (make_loader(train_ds, bs, True, nw, seed),
+            make_loader(val_ds, bs, False, nw, seed),
+            make_loader(test_ds, bs, False, nw, seed))
 
 
 if __name__ == "__main__":

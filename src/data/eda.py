@@ -1,5 +1,4 @@
 import argparse
-import hashlib
 import json
 import textwrap
 import yaml
@@ -9,6 +8,7 @@ from pathlib import Path
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import imagehash
 import numpy as np
 
 from src.data.captions import (Vocabulary, clean_captions, find_typos,
@@ -38,17 +38,20 @@ def class_distribution(labels, class_names, out_dir):
 
 
 # ---------- images ----------
+# Perceptual hashing: a 64-bit fingerprint of what the picture LOOKS like. Same photo (even re-saved or
+# slightly cropped) -> hashes differ in only a few bits. popcount table = how many bits differ.
+POPCOUNT = np.array([bin(i).count("1") for i in range(256)], dtype=np.uint8)
+
+
 def scan_images(ds):
-    """Decode every image: record size/mode, a thumbnail hash, and corrupt files."""
+    """Decode every image: record size/mode, a perceptual hash (phash), and corrupt files."""
     records, corrupt = [], []
     for i in range(len(ds)):
         try:
             img = ds[i]["image"]
             img.load()
-            thumb = img.convert("L").resize((16, 16)).tobytes()
-            records.append({"i": i, "w": img.size[0], "h": img.size[1],
-                            "mode": img.mode,
-                            "hash": hashlib.md5(thumb).hexdigest()})
+            records.append({"i": i, "w": img.size[0], "h": img.size[1], "mode": img.mode,
+                            "phash": int(str(imagehash.phash(img)), 16)})
         except Exception:
             corrupt.append(i)
     return records, corrupt
@@ -70,11 +73,46 @@ def image_stats(records, out_dir):
             "modes": dict(Counter(r["mode"] for r in records))}
 
 
-def find_duplicates(records):
-    groups = {}
-    for r in records:
-        groups.setdefault(r["hash"], []).append(r["i"])
-    return [g for g in groups.values() if len(g) > 1]
+def hamming_matches(a, b=None, max_dist=4):
+    """(i, j, distance) for every pair of 64-bit hashes that differ in <= max_dist bits.
+    With b=None the list is compared with itself (each pair once)."""
+    ha = np.array(a, dtype=np.uint64)
+    hb = ha if b is None else np.array(b, dtype=np.uint64)
+    out = []
+    for i in range(len(ha)):
+        xor = np.bitwise_xor(hb, ha[i])
+        dist = POPCOUNT[xor.view(np.uint8).reshape(-1, 8)].sum(axis=1)
+        for j in np.nonzero(dist <= max_dist)[0]:
+            if b is None and j <= i:
+                continue
+            out.append((i, int(j), int(dist[j])))
+    return out
+
+
+def find_duplicates(records_a, records_b=None, max_dist=4):
+    """Dataset-index pairs (i, j, distance) of duplicate / near-duplicate images.
+    distance 0 = same picture; <= 4 of 64 bits = almost surely the same photo.
+    With records_b=None: duplicates INSIDE one split. With records_b: images shared between two splits."""
+    other = records_a if records_b is None else records_b
+    pairs = hamming_matches([r["phash"] for r in records_a],
+                            None if records_b is None else [r["phash"] for r in records_b], max_dist)
+    return [(records_a[i]["i"], other[j]["i"], d) for i, j, d in pairs]
+
+
+def plot_duplicate_pairs(ds_a, ds_b, pairs, out_dir, name, n=6):
+    """Show the closest pairs so you can LOOK at them and decide if they are real duplicates."""
+    if not pairs:
+        return
+    pairs = sorted(pairs, key=lambda p: p[2])[:n]
+    fig, axes = plt.subplots(2, len(pairs), figsize=(3 * len(pairs), 6), squeeze=False)
+    for k, (i, j, d) in enumerate(pairs):
+        axes[0, k].imshow(ds_a[i]["image"].convert("RGB"))
+        axes[0, k].set_title(f"#{i}   hash distance {d}", fontsize=8)
+        axes[1, k].imshow(ds_b[j]["image"].convert("RGB"))
+        axes[1, k].set_title(f"#{j}", fontsize=8)
+    for ax in axes.ravel():
+        ax.axis("off")
+    save_fig(fig, out_dir, name)
 
 
 # ---------- captions ----------
@@ -107,6 +145,7 @@ def caption_stats(descriptions, out_dir, typo_map=None):
         "vocab_raw": len(raw_vocab),
         "vocab_cleaned": len(words),
         "words_seen_once": sum(n == 1 for n in words.values()),
+        "captions_with_3_or_fewer_words": sum(n <= 3 for n in lengths),
         "typos_fixed": len(typo_map),
     }, typo_map
 
@@ -149,7 +188,8 @@ def save_clean_captions(descriptions, typo_map, path):
 
 
 # ---------- run everything ----------
-def run_eda(cache_dir="data/cub", out_dir="outputs/figures", data_dir="outputs", image_size=128, aug=None):
+def run_eda(cache_dir="data/cub", out_dir="outputs/figures", data_dir="outputs", image_size=128, aug=None,
+            val_split=0.1, seed=42):
     Path(out_dir).mkdir(parents=True, exist_ok=True)
     Path(data_dir).mkdir(parents=True, exist_ok=True)
     train, test = load_data(cache_dir)
@@ -166,9 +206,14 @@ def run_eda(cache_dir="data/cub", out_dir="outputs/figures", data_dir="outputs",
     te_records, te_corrupt = scan_images(test)
     summary["images"] = image_stats(tr_records, out_dir)
     summary["corrupt"] = {"train": tr_corrupt, "test": te_corrupt}
-    summary["duplicates_in_train"] = len(find_duplicates(tr_records))
-    shared = {r["hash"] for r in tr_records} & {r["hash"] for r in te_records}
-    summary["train_test_overlap"] = len(shared)
+    dup_train = find_duplicates(tr_records)
+    dup_cross = find_duplicates(tr_records, te_records)
+    summary["duplicate_pairs_in_train"] = len(dup_train)
+    summary["train_test_overlap_pairs"] = len(dup_cross)
+    with open(Path(data_dir) / "duplicates.json", "w") as f:
+        json.dump({"train_pairs": dup_train, "train_vs_test_pairs": dup_cross}, f)
+    plot_duplicate_pairs(train, train, dup_train, out_dir, "duplicates_in_train.png")
+    plot_duplicate_pairs(train, test, dup_cross, out_dir, "duplicates_train_vs_test.png")
 
     typo_path = Path(data_dir) / "typo_map.json"
     reviewed = None
@@ -179,12 +224,14 @@ def run_eda(cache_dir="data/cub", out_dir="outputs/figures", data_dir="outputs",
     if reviewed is None:
         with open(typo_path, "w") as f:
             json.dump(typo_map, f, indent=2)
+        print(f"[eda] {typo_path} was just created. Review/edit it, then run EDA AGAIN so the "
+              f"cleaned captions and vocab use your reviewed map.")
 
 
     save_clean_captions(descs, typo_map, Path(data_dir) / "captions_train.json")
     save_clean_captions(test_descs, typo_map, Path(data_dir) / "captions_test.json")
 
-    train_idx, val_idx = make_split(labels, val_frac=0.1, seed=42)
+    train_idx, val_idx = make_split(labels, val_split, seed)    # SAME settings as build_dataloaders
     save_split(train_idx, val_idx, Path(data_dir) / "split.json")
     vocab_caps = [fix_typos(c, typo_map)
                   for i in train_idx
@@ -208,4 +255,5 @@ if __name__ == "__main__":
     p.add_argument("--out_dir", default="outputs/figures")
     args = p.parse_args()
     cfg = yaml.safe_load(open(args.config))["data"] if args.config else {}
-    run_eda(cfg.get("root", args.cache_dir), args.out_dir,image_size=cfg.get("image_size", 128), aug=cfg.get("augmentation"))
+    run_eda(cfg.get("root", args.cache_dir), args.out_dir, image_size=cfg.get("image_size", 128),
+            aug=cfg.get("augmentation"), val_split=cfg.get("val_split", 0.1), seed=cfg.get("seed", 42))
