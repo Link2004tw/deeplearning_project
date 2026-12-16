@@ -4,8 +4,7 @@ import torchvision.transforms as T
 import torchvision.transforms.functional as TF
 from torch.utils.data import Dataset
 
-MEAN = (0.485, 0.456, 0.406)
-STD = (0.229, 0.224, 0.225)
+from src.data.transform import MEAN, STD 
 
 
 class ColorizationDataset(Dataset):

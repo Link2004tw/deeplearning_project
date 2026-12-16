@@ -24,6 +24,14 @@ class CUBDataset(Dataset):
             image = self.transform(image)
         return image, row["label"]
 
+def make_loader(ds, batch_size, shuffle, num_workers=0, seed=42, collate_fn=None):
+    """The ONE place where DataLoaders are built (classification, colorization, captioning all use it)."""
+    g = torch.Generator()
+    g.manual_seed(seed)                       
+    return DataLoader(ds, batch_size, shuffle=shuffle, num_workers=num_workers,
+                      pin_memory=torch.cuda.is_available(), generator=g,
+                      worker_init_fn=_seed_worker, persistent_workers=num_workers > 0,
+                      collate_fn=collate_fn)
 
 def build_dataloaders(cfg: dict):
     """
@@ -49,11 +57,11 @@ def build_dataloaders(cfg: dict):
     test_ds = CUBDataset(test_data, range(len(test_data)), eval_tf)
 
     bs = cfg.get("batch_size", 32)
-    nw = cfg.get("num_workers", 2)
+    nw = cfg.get("num_workers", 0)
     pin = torch.cuda.is_available()
-    train_loader = DataLoader(train_ds, bs, shuffle=True, num_workers=nw, pin_memory=pin)
-    val_loader = DataLoader(val_ds, bs, shuffle=False, num_workers=nw, pin_memory=pin)
-    test_loader = DataLoader(test_ds, bs, shuffle=False, num_workers=nw, pin_memory=pin)
+    train_loader = make_loader(train_ds, bs, shuffle=True, num_workers=nw, pin_memory=pin)
+    val_loader = make_loader(val_ds, bs, shuffle=False, num_workers=nw, pin_memory=pin)
+    test_loader = make_loader(test_ds, bs, shuffle=False, num_workers=nw, pin_memory=pin)
 
     class_names = get_class_names(train_data)
     meta = {"num_classes": len(class_names), "class_names": class_names}
