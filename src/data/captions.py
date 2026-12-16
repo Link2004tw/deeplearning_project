@@ -15,7 +15,7 @@ def clean_caption(caption):
 
     caption= caption.lower().replace("'", "")
     caption= re.sub(r'[^a-z0-9 ]', " ", caption)
-    return caption.strip()
+    return " ".join(caption.split())
 
 
 def clean_captions(captions):
@@ -50,6 +50,9 @@ def fix_typos(caption: str, typo_map: dict):
 
 class Vocabulary:
     """Word <-> id mapping. Build it from TRAIN captions only (no leakage)."""
+    @property
+    def pad_id(self):
+        return self.stoi[PAD]
 
     def __init__(self, min_freq=3):
         self.min_freq = min_freq
@@ -63,13 +66,22 @@ class Vocabulary:
                 self.stoi[word] = len(self.itos)
                 self.itos.append(word)
 
-    def encode(self, caption):
+    def encode(self, caption, max_len=None):
         ids = [self.stoi.get(w, self.stoi[UNK]) for w in caption.split()]
-        return [self.stoi[SOS]] + ids + [self.stoi[EOS]]
+        ids = [self.stoi[SOS]] + ids + [self.stoi[EOS]]
+        if max_len is not None and len(ids) > max_len:
+            ids = ids[: max_len - 1] + [self.stoi[EOS]]  
+        return ids
 
     def decode(self, ids):
-        words = [self.itos[i] for i in ids]
-        return " ".join(w for w in words if w not in (PAD, SOS, EOS))
+        words = []
+        for i in ids:
+            i = int(i)
+            if i == self.stoi[EOS]:
+                break
+            if i not in (self.stoi[PAD], self.stoi[SOS]):
+                words.append(self.itos[i])
+        return " ".join(words)
 
     def __len__(self):
         return len(self.itos)
