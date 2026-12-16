@@ -184,7 +184,7 @@ def run_eda(cache_dir="data/cub", out_dir="outputs/figures", data_dir="outputs",
     save_clean_captions(descs, typo_map, Path(data_dir) / "captions_train.json")
     save_clean_captions(test_descs, typo_map, Path(data_dir) / "captions_test.json")
 
-    train_idx, val_idx = make_split(labels)
+    train_idx, val_idx = make_split(labels, val_frac=0.1, seed=42)
     save_split(train_idx, val_idx, Path(data_dir) / "split.json")
     vocab_caps = [fix_typos(c, typo_map)
                   for i in train_idx

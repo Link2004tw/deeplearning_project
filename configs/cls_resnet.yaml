@@ -5,6 +5,7 @@ seed: 42
 data:
   root: data/cub
   image_size: 224
+  seed: 42
   batch_size: 16
   num_workers: 0
   val_split: 0.1
