@@ -1,0 +1,19 @@
+\subsection*{Task 2.1 --- colorization (test split)}
+\begin{tabular}{lccc}
+\toprule
+Evaluation & Model & PSNR (dB) & SSIM & L1 ($ab$) \\
+\midrule
+1st (round 1) & colorize\_resnet50\_random\_t4 & 23.16 & 0.918 & 0.090 \\
+\textbf{2nd (after the improvement round)} & \textbf{colorize\_resnet50\_random\_t4} & \textbf{23.16} & \textbf{0.918} & \textbf{0.090} \\
+\bottomrule
+\end{tabular}
+
+\subsection*{Task 2.2 --- captioning (test split)}
+\begin{tabular}{lcccccc}
+\toprule
+Evaluation & Model & BLEU-1 & BLEU-2 & BLEU-3 & BLEU-4 & ROUGE-L \\
+\midrule
+1st (round 1) & caption\_resnet50\_grid\_t1 & 0.916 & 0.824 & 0.740 & 0.654 & 0.742 \\
+\textbf{2nd (after the improvement round)} & \textbf{caption\_attention\_grid\_t2} & \textbf{0.913} & \textbf{0.826} & \textbf{0.741} & \textbf{0.657} & \textbf{0.742} \\
+\bottomrule
+\end{tabular}

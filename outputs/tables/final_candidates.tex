@@ -1,0 +1,57 @@
+\subsection*{colorization --- selection metric: psnr (validation)}
+\begin{tabular}{cllc}
+\toprule
+Rank & Candidate & Source & PSNR \\
+\midrule
+1 & tuning/random: train.backbone\_lr\_mult=0.3, train.lr=0.0005769520250036253 \textbf{($\leftarrow$ selected)} & random & 23.3355 \\
+2 & improvement/variants: train.lr=0.0003 & improvement:variants & 23.2969 \\
+3 & improvement/variants: train.lr=0.000577 & improvement:variants & 23.2914 \\
+4 & tuning/random: train.backbone\_lr\_mult=0.1, train.lr=0.0004981590552238295 & random & 23.2475 \\
+5 & Scratch CNN & backbone & 23.2279 \\
+6 & tuning/random: train.backbone\_lr\_mult=0.1, train.lr=0.0009454147019347428 & random & 23.2029 \\
+7 & tuning/random: train.backbone\_lr\_mult=0.1, train.lr=0.0007221009559127132 & random & 23.2002 \\
+8 & tuning/grid: train.backbone\_lr\_mult=0.1, train.lr=0.0001 & grid & 23.1964 \\
+9 & tuning/grid: train.backbone\_lr\_mult=0.1, train.lr=0.001 & grid & 23.1363 \\
+10 & tuning/random: train.backbone\_lr\_mult=0.3, train.lr=0.00013431163400862877 & random & 23.1172 \\
+11 & tuning/random: train.backbone\_lr\_mult=0.3, train.lr=0.0005942320181394982 & random & 23.0959 \\
+12 & tuning/grid: train.backbone\_lr\_mult=0.3, train.lr=0.0001 & grid & 23.0932 \\
+13 & tuning/grid: train.backbone\_lr\_mult=0.3, train.lr=0.001 & grid & 23.0627 \\
+14 & improvement/scratch-search: model.decoder\_kwargs.base\_width=96, train.lr=0.0008 & improvement:scratch-search & 23.0575 \\
+15 & tuning/grid: train.backbone\_lr\_mult=0.3, train.lr=0.0003 & grid & 23.0290 \\
+16 & improvement/scratch-search: model.decoder\_kwargs.base\_width=64, train.lr=0.0008 & improvement:scratch-search & 22.9919 \\
+17 & improvement/scratch-search: model.decoder\_kwargs.base\_width=64, train.lr=0.0005 & improvement:scratch-search & 22.9465 \\
+18 & ResNet50 (M1 checkpoint) & backbone & 22.9425 \\
+19 & tuning/grid: train.backbone\_lr\_mult=0.1, train.lr=0.0003 & grid & 22.9347 \\
+20 & improvement/scratch-search: model.decoder\_kwargs.base\_width=96, train.lr=0.0005 & improvement:scratch-search & 22.4462 \\
+\bottomrule
+\end{tabular}
+
+\subsection*{captioning --- selection metric: bleu4 (validation)}
+\begin{tabular}{cllc}
+\toprule
+Rank & Candidate & Source & BLEU4 \\
+\midrule
+1 & improvement/attention: model.decoder\_kwargs.hidden\_dim=512, train.lr=0.001 \textbf{($\leftarrow$ selected)} & improvement:attention & 0.6432 \\
+2 & improvement/label-smoothing: train.label\_smoothing=0.1, train.lr=0.0003 & improvement:label-smoothing & 0.6374 \\
+3 & tuning/grid: model.decoder\_kwargs.hidden\_dim=512, train.lr=0.0003 & grid & 0.6339 \\
+4 & tuning/random: model.decoder\_kwargs.hidden\_dim=512, train.lr=0.00040293490202588647 & random & 0.6279 \\
+5 & ResNet50 encoder (M1 checkpoint) & backbone & 0.6239 \\
+6 & tuning/grid: model.decoder\_kwargs.hidden\_dim=512, train.lr=0.001 & grid & 0.6239 \\
+7 & improvement/label-smoothing: train.label\_smoothing=0.2, train.lr=0.0003 & improvement:label-smoothing & 0.6176 \\
+8 & improvement/label-smoothing: train.label\_smoothing=0.1, train.lr=0.001 & improvement:label-smoothing & 0.6141 \\
+9 & improvement/attention: model.decoder\_kwargs.hidden\_dim=1024, train.lr=0.001 & improvement:attention & 0.6097 \\
+10 & tuning/random: model.decoder\_kwargs.hidden\_dim=512, train.lr=0.0017308560750108767 & random & 0.6090 \\
+11 & improvement/attention: model.decoder\_kwargs.hidden\_dim=512, train.lr=0.0003 & improvement:attention & 0.6063 \\
+12 & tuning/grid: model.decoder\_kwargs.hidden\_dim=512, train.lr=0.003 & grid & 0.6014 \\
+13 & improvement/label-smoothing: train.label\_smoothing=0.2, train.lr=0.001 & improvement:label-smoothing & 0.5980 \\
+14 & tuning/random: model.decoder\_kwargs.hidden\_dim=512, train.lr=0.0017826960544184954 & random & 0.5948 \\
+15 & Scratch CNN encoder & backbone & 0.5947 \\
+16 & improvement/attention: model.decoder\_kwargs.hidden\_dim=1024, train.lr=0.0003 & improvement:attention & 0.5853 \\
+17 & tuning/grid: model.decoder\_kwargs.hidden\_dim=256, train.lr=0.001 & grid & 0.5717 \\
+18 & tuning/random: model.decoder\_kwargs.hidden\_dim=256, train.lr=0.0028362441058042294 & random & 0.5715 \\
+19 & tuning/random: model.decoder\_kwargs.hidden\_dim=256, train.lr=0.00216630286773814 & random & 0.5698 \\
+20 & tuning/grid: model.decoder\_kwargs.hidden\_dim=256, train.lr=0.0003 & grid & 0.5582 \\
+21 & tuning/random: model.decoder\_kwargs.hidden\_dim=256, train.lr=0.001494477165671489 & random & 0.5570 \\
+22 & tuning/grid: model.decoder\_kwargs.hidden\_dim=256, train.lr=0.003 & grid & 0.5476 \\
+\bottomrule
+\end{tabular}

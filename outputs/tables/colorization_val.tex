@@ -1,0 +1,14 @@
+\begin{table}[H]
+\centering
+\caption{Colorization backbone comparison (validation).}
+\label{tab:colorization_val}
+\begin{tabular}{lccc}
+\toprule
+Model & PSNR (dB) & SSIM & L1 ($ab$) \\
+\midrule
+Scratch CNN (ours) & 23.23 & 0.926 & 0.088 \\
+ResNet50 (ours, M1 checkpoint) & 22.94 & 0.920 & 0.088 \\
+\textit{Grayscale input (baseline)} & \textit{21.18} & \textit{0.921} & - \\
+\bottomrule
+\end{tabular}
+\end{table}
