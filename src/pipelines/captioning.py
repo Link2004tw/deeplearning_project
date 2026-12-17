@@ -343,11 +343,8 @@ def predict(
     from src.data.captions import Vocabulary
     from src.models.captioning import build_captioning_model
 
-    vocab = Vocabulary()
     vocab_itos = metadata.get("vocab")
-    if vocab_itos:
-        vocab.itos = list(vocab_itos)
-        vocab.stoi = {word: index for index, word in enumerate(vocab.itos)}
+    vocab = Vocabulary.from_itos(vocab_itos) if vocab_itos else Vocabulary()
 
     model_cfg = cfg.get("model", {}) or {}
     encoder_name = metadata.get("encoder") or model_cfg.get("encoder", "resnet50")

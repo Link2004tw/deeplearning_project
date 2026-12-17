@@ -24,9 +24,10 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import torch
-from torch.utils.data import DataLoader, Dataset
+from torch.utils.data import Dataset
 from torchvision import transforms
 
+from src.data.dataloader import make_loader
 from src.data.load_data import get_class_names, load_data
 from src.data.splits import make_split
 
@@ -428,16 +429,12 @@ def build_colorization_dataloaders(cfg: Dict):
 
     bs = int(cfg.get("batch_size", 16))
     nw = int(cfg.get("num_workers", 2))
-    pin = torch.cuda.is_available()
-    train_loader = DataLoader(
-        train_ds, bs, shuffle=True, num_workers=nw, pin_memory=pin, drop_last=False
+    seed = int(cfg.get("seed", 42))
+    train_loader = make_loader(
+        train_ds, bs, shuffle=True, num_workers=nw, seed=seed, drop_last=False
     )
-    val_loader = DataLoader(
-        val_ds, bs, shuffle=False, num_workers=nw, pin_memory=pin
-    )
-    test_loader = DataLoader(
-        test_ds, bs, shuffle=False, num_workers=nw, pin_memory=pin
-    )
+    val_loader = make_loader(val_ds, bs, shuffle=False, num_workers=nw, seed=seed)
+    test_loader = make_loader(test_ds, bs, shuffle=False, num_workers=nw, seed=seed)
 
     bins = int(cfg.get("rebalance_bins", 10))
     gamma = float(cfg.get("rebalance_gamma", 0.5))

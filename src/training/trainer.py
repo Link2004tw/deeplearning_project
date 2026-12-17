@@ -118,6 +118,7 @@ class Trainer:
         cfg: Dict[str, Any],
         tracker: Optional[Any] = None,
         metadata: Optional[Dict[str, Any]] = None,
+        full_config: Optional[Dict[str, Any]] = None,
     ):
         self.model = model
         self.train_loader = train_loader
@@ -125,6 +126,11 @@ class Trainer:
         self.cfg = dict(cfg)
         self.tracker = tracker
         self.metadata = dict(metadata or {})
+        # ``full_config`` is the entire run configuration (model + data +
+        # train). Checkpoints use it when available so a configurable encoder
+        # can be rebuilt exactly during evaluation. The train-only ``cfg``
+        # remains the fallback for older callers and checkpoints.
+        self.full_config = dict(full_config) if full_config is not None else None
 
         self.device = next(self.model.parameters()).device
         self.model.to(self.device)
@@ -444,7 +450,7 @@ class Trainer:
             "best_metric": self.best_metric,
             "best_epoch": self.best_epoch,
             "monitor": self.monitor,
-            "config": self.cfg,
+            "config": self.full_config if self.full_config is not None else self.cfg,
             "metadata": self.metadata,
         }
 
