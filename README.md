@@ -289,6 +289,20 @@ See [`handoff/README.md`](handoff/README.md) for run IDs, test metrics, configs,
 python -m src.cli evaluate --config configs/cls_resnet50_reg.yaml --checkpoint outputs/checkpoints/resnet50_reg/best.pt
 ```
 
+### Classification tuning (Task 1)
+
+Grid and random search over `train.lr` and `data.batch_size` of the scratch
+CNN, same budget for both (6 trials each):
+
+```powershell
+python -m src.cli tune --config configs/tuning_grid.yaml
+python -m src.cli tune --config configs/tuning_random.yaml
+```
+
+Trials, plots and the comparison land in `outputs/tuning/classification/`;
+`scripts/build_report_tables.py` turns them into the
+`classification_tuning{,_summary}.tex` tables the report includes.
+
 ## Layout
 
 ```
@@ -318,8 +332,16 @@ deliverables of the report.
 # the test suite (the temporary directory is kept off the RAM disk - a full
 # /tmp slows the experiment matrix down by 15x)
 bash scripts/run_tests.sh
+# (re)draw the two architecture diagrams referenced by docs/report.tex
+# (committed; only needed if the architecture changes)
+PYTHONPATH=. .venv/bin/python scripts/make_architecture_figures.py
 # refresh the report/README tables from the run artifacts
 PYTHONPATH=. .venv/bin/python scripts/build_report_tables.py
+# build the LaTeX report PDF (needs pdflatex + bibtex): regenerates the LaTeX
+# tables, mirrors them into docs/outputs/tables/, then compiles report.tex.
+# The figure PNGs in docs/figures/ and the generated EDA plots in
+# outputs/figures/ must exist first.
+PYTHONPATH=. .venv/bin/python scripts/build_report_latex.py
 
 # export the MLflow runs (the "screenshots/exports" of the tracking section)
 PYTHONPATH=. .venv/bin/python scripts/export_mlflow_runs.py

@@ -34,6 +34,19 @@ sys.path.insert(0, str(ROOT))
 
 METRICS_DIR = ROOT / "outputs" / "metrics"
 TUNING_DIR = ROOT / "outputs" / "tuning"
+
+# The headline metric each task's tuning trials report (the trial CSVs write
+# val_acc for classification and the task metric for the two M2 tasks).
+TUNING_METRIC = {
+    "classification": "val_acc",
+    "colorization": "psnr",
+    "captioning": "bleu4",
+}
+TUNING_METRIC_LABEL = {
+    "val_acc": "Val acc",
+    "psnr": "PSNR (dB)",
+    "bleu4": "BLEU-4",
+}
 REPORT = ROOT / "docs" / "report.md"
 LATEX_TABLE_DIR = ROOT / "outputs" / "tables"
 
@@ -235,19 +248,26 @@ def tuning_table(task: str) -> str:
         if not trials:
             lines.append("_not finished yet_\n")
             continue
-        metric = "psnr" if task == "colorization" else "bleu4"
-        lines.append("| Trial | Parameters | " + metric.upper() + " | BLEU-1 | Time (min) |")
-        lines.append("|---:|---|---:|---:|---:|")
+        metric = TUNING_METRIC.get(task, "val_acc")
+        show_bleu1 = task == "captioning"
+        header = "| Trial | Parameters | " + TUNING_METRIC_LABEL[metric] + " |"
+        if show_bleu1:
+            header += " BLEU-1 |"
+        lines.append(header + " Time (min) |")
+        lines.append("|---:|---|---:|" + ("---:|" if show_bleu1 else "") + "---:|")
         for trial in trials:
             params = json.loads(trial.get("params") or "{}")
             pretty = ", ".join(f"{k}={v}" for k, v in sorted(params.items()))
-            bleu1 = trial.get("bleu1")
-            bleu_cell = fmt(float(bleu1)) if bleu1 not in (None, "") else "-"
-            lines.append(
+            row = (
                 f"| {trial.get('trial_id')} | {pretty} | "
-                f"{fmt(float(trial.get(metric) or 0))} | {bleu_cell} | "
-                f"{fmt(float(trial.get('time_s') or 0) / 60.0, 1)} |"
+                f"{fmt(float(trial.get(metric) or 0))} |"
             )
+            if show_bleu1:
+                bleu1 = trial.get("bleu1")
+                bleu_cell = fmt(float(bleu1)) if bleu1 not in (None, "") else "-"
+                row += f" {bleu_cell} |"
+            row += f" {fmt(float(trial.get('time_s') or 0) / 60.0, 1)} |"
+            lines.append(row)
         lines.append("")
     return "\n".join(lines).rstrip()
 
@@ -257,7 +277,7 @@ def tuning_summary_table(task: str) -> str:
         "| Search | Trials | Best metric | Mean metric | Total time (h) |",
         "|---|---:|---:|---:|---:|",
     ]
-    metric = "psnr" if task == "colorization" else "bleu4"
+    metric = TUNING_METRIC.get(task, "val_acc")
     for method, label in (("grid", "Grid search"), ("random", "Random search")):
         trials = _read_trials(TUNING_DIR / task / f"{method}_search_trials.csv")
         if not trials:
@@ -681,14 +701,14 @@ def captioning_test_table_latex() -> str:
 
 
 def tuning_table_latex(task: str) -> str:
-    metric = "psnr" if task == "colorization" else "bleu4"
-    metric_label = "PSNR (dB)" if task == "colorization" else "BLEU-4"
+    metric = TUNING_METRIC.get(task, "val_acc")
+    metric_label = TUNING_METRIC_LABEL[metric]
     lines = []
     for method, label in (("grid", "Grid search"), ("random", "Random search")):
         trials = _read_trials(TUNING_DIR / task / f"{method}_search_trials.csv")
         lines.append(f"\\subsection*{{{label}}}")
         if not trials:
-            lines.append("_not finished yet_")
+            lines.append(r"\textit{not finished yet}")
             continue
         lines.append(
             r"\begin{tabular}{llcc}"
@@ -709,7 +729,7 @@ def tuning_table_latex(task: str) -> str:
 
 
 def tuning_summary_table_latex(task: str) -> str:
-    metric = "psnr" if task == "colorization" else "bleu4"
+    metric = TUNING_METRIC.get(task, "val_acc")
     lines = [
         r"\begin{tabular}{lcccc}",
         r"\toprule",
@@ -904,8 +924,10 @@ LATEX_BUILDERS = {
     "captioning_test": captioning_test_table_latex,
     "colorization_tuning": lambda: tuning_table_latex("colorization"),
     "captioning_tuning": lambda: tuning_table_latex("captioning"),
+    "classification_tuning": lambda: tuning_table_latex("classification"),
     "colorization_tuning_summary": lambda: tuning_summary_table_latex("colorization"),
     "captioning_tuning_summary": lambda: tuning_summary_table_latex("captioning"),
+    "classification_tuning_summary": lambda: tuning_summary_table_latex("classification"),
     "spike": spike_table_latex,
     "final_candidates": final_candidates_table_latex,
     "selection_noise": selection_noise_table_latex,
@@ -929,8 +951,10 @@ BUILDERS = {
     "captioning_test": captioning_test_table,
     "colorization_tuning": lambda: tuning_table("colorization"),
     "captioning_tuning": lambda: tuning_table("captioning"),
+    "classification_tuning": lambda: tuning_table("classification"),
     "colorization_tuning_summary": lambda: tuning_summary_table("colorization"),
     "captioning_tuning_summary": lambda: tuning_summary_table("captioning"),
+    "classification_tuning_summary": lambda: tuning_summary_table("classification"),
     "spike": spike_table,
     "readme_m2": readme_m2_table,
     "final_candidates": final_candidates_table,

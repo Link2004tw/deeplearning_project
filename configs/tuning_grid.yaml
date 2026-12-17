@@ -10,7 +10,7 @@ budget:
 search:
   method: grid
   n_trials: null    # null = run the whole grid (6 cells)
-  output_dir: outputs/tuning
+  output_dir: outputs/tuning/classification
 
 search_space:
   train.lr:

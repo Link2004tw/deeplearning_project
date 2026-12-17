@@ -11,6 +11,7 @@ Usage:
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -33,9 +34,17 @@ def main() -> int:
         print(f"Report source not found: {REPORT_TEX}")
         return 1
 
-    # Step 1: generate LaTeX table snippets
+    # Step 1: generate LaTeX table snippets, then mirror them next to the tex
+    # (report.tex compiles inside docs/ and \input{}s docs/outputs/tables/)
     print("=== Step 1: Generate LaTeX table snippets ===")
     run([sys.executable, "scripts/build_report_tables.py", "--latex"])
+    src_dir = ROOT / "outputs" / "tables"
+    dst_dir = ROOT / "docs" / "outputs" / "tables"
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    tables = sorted(src_dir.glob("*.tex"))
+    for table in tables:
+        shutil.copy2(table, dst_dir / table.name)
+    print(f"mirrored {len(tables)} table snippets -> {dst_dir.relative_to(ROOT)}")
 
     # Step 2: first pdflatex pass
     print("=== Step 2: First pdflatex pass ===")
