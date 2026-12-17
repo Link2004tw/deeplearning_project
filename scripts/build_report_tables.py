@@ -1,20 +1,20 @@
-"""Fill the result tables of the report from the run artifacts.
+"""Render the result tables of the report from the run artifacts.
 
-The report (``docs/report.md``) contains empty blocks::
+Two output modes:
 
-    <!-- table:colorization_val -->
-    <!-- /table -->
+* ``--latex`` (called by ``scripts/build_report_latex.py``): writes one LaTeX
+  table snippet per table into ``outputs/tables/``; ``docs/report.tex``
+  ``\\input``s them.
+* default: replaces the Markdown ``<!-- table:name --> ... <!-- /table -->``
+  blocks of the README (and of any ``--report`` file) with a Markdown table
+  built from the files the runs produced:
 
-Running this script replaces the content of every block with a markdown table
-built from the files the runs produced:
-
-* ``outputs/metrics/<run>_<split>.json`` - validation and test metrics,
-* ``outputs/tuning/<task>/<method>_search_trials.csv`` - tuning trials,
-* ``outputs/tuning/<task>/tuning_comparison.json`` - the search comparison.
+  * ``outputs/metrics/<run>_<split>.json`` - validation and test metrics,
+  * ``outputs/tuning/<task>/<method>_search_trials.csv`` - tuning trials,
+  * ``outputs/tuning/<task>/tuning_comparison.json`` - the search comparison.
 
 Usage:
     PYTHONPATH=. .venv/bin/python scripts/build_report_tables.py
-    PYTHONPATH=. .venv/bin/python scripts/build_report_tables.py --report docs/report.md
     PYTHONPATH=. .venv/bin/python scripts/build_report_tables.py --latex   # writes LaTeX snippets
 """
 
@@ -47,7 +47,6 @@ TUNING_METRIC_LABEL = {
     "psnr": "PSNR (dB)",
     "bleu4": "BLEU-4",
 }
-REPORT = ROOT / "docs" / "report.md"
 LATEX_TABLE_DIR = ROOT / "outputs" / "tables"
 
 
@@ -987,7 +986,11 @@ def fill_report(path: Path) -> int:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--report", default=str(REPORT))
+    parser.add_argument(
+        "--report",
+        default=None,
+        help="optional Markdown file whose <!-- table:name --> blocks to fill",
+    )
     parser.add_argument(
         "--readme",
         default=str(ROOT / "README.md"),
@@ -996,7 +999,7 @@ def main() -> None:
     parser.add_argument(
         "--latex",
         action="store_true",
-        help="generate LaTeX table snippets in outputs/tables/ instead of filling the Markdown report",
+        help="generate LaTeX table snippets in outputs/tables/ instead of filling Markdown blocks",
     )
     args = parser.parse_args()
 
@@ -1004,7 +1007,8 @@ def main() -> None:
         generate_all_latex_tables()
         return 0
 
-    fill_report(Path(args.report))
+    if args.report:
+        fill_report(Path(args.report))
     if args.readme:
         fill_report(Path(args.readme))
     return 0

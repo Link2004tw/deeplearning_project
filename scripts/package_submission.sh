@@ -30,7 +30,6 @@ mkdir -p "$STAGE"/{docs,figures,metrics,tuning,checkpoints}
 
 # --- code and documentation -------------------------------------------------
 cp README.md requirements.txt "$STAGE/"
-cp docs/report.md "$STAGE/docs/"
 cp docs/report.tex docs/references.bib "$STAGE/docs/" 2>/dev/null || true
 cp docs/report.pdf "$STAGE/docs/" 2>/dev/null || true
 cp docs/glossary.md docs/phase2-spike.md "$STAGE/docs/" 2>/dev/null || true
@@ -48,20 +47,9 @@ if ! PYTHONPATH=. $PY scripts/export_final_weights.py "$STAGE/checkpoints"; then
 fi
 
 # --- the figures that the report references --------------------------------
-# The list comes from the report itself, so the archive always contains
-# exactly the figures the report shows.
-grep -oE '!\[[^]]*\]\([^)]+\)' docs/report.md \
-  | sed -E 's/.*\(([^)]+)\)/\1/' \
-  | while read -r figure; do
-      if [ -f "docs/$figure" ]; then
-        cp "docs/$figure" "$STAGE/figures/"
-      elif [ -f "$figure" ]; then
-        cp "$figure" "$STAGE/figures/"
-      fi
-    done
-
-# The LaTeX report includes its figures relative to docs/ (architecture
-# diagrams, Grad-CAM grids) - mirror those into docs/figures/ of the archive.
+# The list comes from the LaTeX report itself, so the archive always contains
+# exactly the figures the report shows (architecture diagrams, Grad-CAM grids).
+# They are referenced relative to docs/ and mirrored there.
 mkdir -p "$STAGE/docs/figures"
 grep -oE '\\includegraphics(\[[^]]*\])?\{[^}]+\}' docs/report.tex \
   | grep -oE '\{figures/[^}]+\}' | tr -d '{}' \
@@ -95,5 +83,5 @@ echo "     Google Drive and paste the share link into $STAGE/LINKED_URLS.txt"
 echo "     and into the report;"
 echo "  2. record the demo video (scripts/run_demo.sh)."
 if [ ! -f "$STAGE/docs/report.pdf" ]; then
-  echo "  3. export the report PDF (scripts/export_report_pdf.py) and add it"
+  echo "  3. build the report PDF (scripts/build_report_latex.py) and add it"
 fi

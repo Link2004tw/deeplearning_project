@@ -109,7 +109,7 @@ def main() -> int:
     print(f"folder: {TARGET}")
     print()
     print("Upload this folder to Google Drive, share the folder, and paste the")
-    print("link into docs/report.md and into the LINKED_URLS.txt of the archive.")
+    print("link into docs/report.tex and into the LINKED_URLS.txt of the archive.")
     return 0
 
 

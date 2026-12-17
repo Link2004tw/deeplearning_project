@@ -349,7 +349,7 @@ bash scripts/run_tests.sh
 # (re)draw the two architecture diagrams referenced by docs/report.tex
 # (committed; only needed if the architecture changes)
 PYTHONPATH=. .venv/bin/python scripts/make_architecture_figures.py
-# refresh the report/README tables from the run artifacts
+# refresh the Markdown results table in this README from the run artifacts
 PYTHONPATH=. .venv/bin/python scripts/build_report_tables.py
 # build the LaTeX report PDF (needs pdflatex + bibtex): regenerates the LaTeX
 # tables, mirrors them into docs/outputs/tables/, then compiles report.tex.
@@ -369,10 +369,6 @@ PYTHONPATH=. .venv/bin/python scripts/selection_noise.py
 
 # Grad-CAM figures of the two Milestone 1 encoders
 PYTHONPATH=. .venv/bin/python scripts/make_gradcam_report.py
-
-# (legacy) export the markdown twin docs/report.md to PDF; the submitted report
-# is the LaTeX one built by scripts/build_report_latex.py above
-PYTHONPATH=. .venv/bin/python scripts/export_report_pdf.py
 
 # the folder that goes to Google Drive (every model, slimmed down)
 PYTHONPATH=. .venv/bin/python scripts/prepare_drive_upload.py --slim

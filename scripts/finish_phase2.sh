@@ -53,9 +53,8 @@ bash scripts/run_final_evaluation.sh \
 echo
 echo "=== 4. rebuild the deliverables ==="
 PYTHONPATH=. $PY scripts/selection_noise.py
-PYTHONPATH=. $PY scripts/build_report_tables.py
 PYTHONPATH=. $PY scripts/export_mlflow_runs.py
-PYTHONPATH=. $PY scripts/export_report_pdf.py
+PYTHONPATH=. $PY scripts/build_report_latex.py
 
 echo
 echo "Done. The final numbers are in outputs/metrics/final_*_test.json."
