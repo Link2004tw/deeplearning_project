@@ -84,8 +84,6 @@ Both tasks reuse the Milestone 1 data split, the trained encoders and the
 tracking setup. Every command takes `--task`; the default is `classification`,
 so all Milestone 1 commands above keep working unchanged.
 
-Shared terminology for this milestone is recorded in [`docs/glossary.md`](docs/glossary.md).
-
 ## Task 2.1 - Colorization
 
 **How it works.** The image is converted to CIE Lab: the network receives the

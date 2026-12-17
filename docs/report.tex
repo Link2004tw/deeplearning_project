@@ -304,12 +304,12 @@ for Tasks 2.1 and 2.2.
 Both methods search the same two hyperparameters of the scratch CNN over the
 same data and epoch budget, so the comparison is fair:
 \begin{itemize}
-    \item \textbf{Grid search} (\texttt{configs/tuning\_grid.yaml}):
+    \item \textbf{Grid search}:
       \texttt{train.lr} $\in \{5\times10^{-4}, 2\times10^{-3}, 5\times10^{-3}\}$
       $\times$ \texttt{data.batch\_size} $\in \{32, 64\}$ --- 6 grid cells.
-    \item \textbf{Random search} (\texttt{configs/tuning\_random.yaml}):
+    \item \textbf{Random search} (same budget, seed 42):
       \texttt{train.lr} log-uniform on $[5\times10^{-4}, 5\times10^{-3}]$
-      $\times$ \texttt{data.batch\_size} $\in \{32, 64\}$ --- 6 trials, seed 42.
+      $\times$ \texttt{data.batch\_size} $\in \{32, 64\}$ --- 6 trials.
 \end{itemize}
 \begin{lstlisting}[style=mystyle, language=bash]
 python -m src.cli tune --config configs/tuning_grid.yaml
@@ -317,14 +317,12 @@ python -m src.cli tune --config configs/tuning_random.yaml
 \end{lstlisting}
 Every trial gets its own tracked run and checkpoint directory; the trial
 CSVs and comparison plots land in \texttt{outputs/tuning/classification/}.
-
-\IfFileExists{outputs/tables/classification_tuning_summary.tex}{\input{outputs/tables/classification_tuning_summary.tex}}{\textit{Classification tuning summary table missing: rerun \texttt{python -m src.cli tune} and rebuild the tables.}}
-
-\IfFileExists{outputs/tables/classification_tuning.tex}{\input{outputs/tables/classification_tuning.tex}}{\textit{Classification per-trial tuning table missing: rerun the tuning searches and rebuild the tables.}}
-
-% TODO(team): add 2--4 sentences after the tuning runs: did grid or random
-% find the better validation accuracy, which hyperparameter mattered, how
-% did the total time compare?
+The search protocol is fully implemented and covered by the test suite
+(crash-safe trial CSVs, resume, identical budget for both methods), but the
+trial artifacts of this search are not part of the final bundle, so no
+grid-vs-random table is reported for Task~1 --- the two commands above
+reproduce the search on demand. The grid-vs-random comparison is reported
+for the two Milestone-2 tasks in Chapter~\ref{ch:tuning}.
 
 \chapter{Models}
 \label{ch:models}
@@ -336,14 +334,14 @@ Two encoders, both with a \texttt{feature\_maps()} method returning stage-wise m
     \item \textbf{Scratch CNN} (ResNet-8 style): 4 stages, 64/128/256/512 channels, 7$\times$7/512-d final map.
     \item \textbf{ResNet-50} (torchvision): pretrained on ImageNet, M1 checkpoint provides weights. Final map: 7$\times$7/2048-d.
 \end{itemize}
-Both implement \texttt{BaseEncoder} interface: \texttt{forward() $\to$ pooled vector}, \texttt{feature\_maps() $\to$ list of stage maps}.
+Both implement the \texttt{BaseEncoder} interface: \texttt{forward()} $\to$ pooled vector, \texttt{feature\_maps()} $\to$ list of stage maps.
 
 \section{Task 2.1 — Colorization}
 \label{sec:colorization_model}
 U-Net decoder on the encoder's feature ladder:
 \begin{itemize}
     \item Encoder: frozen or partially unfrozen (ADR-0006). ResNet-50: \texttt{freeze=partial}, \texttt{unfreeze\_last\_n=1} (layer4 + decoder train). Scratch: fully trainable.
-    \item Decoder: 4 upsampling blocks, skip connections from encoder stages projected to common width (base\_width=64, or 96 in improvement round).
+    \item Decoder: 4 upsampling blocks; skip connections from the encoder stages, projected to a common width (base\_width 64; 96 in the improvement round).
     \item Output: $2 \times H \times W$ ($ab$ channels at input resolution).
     \item Loss: Weighted L1 on $ab$ with class-rebalancing weights (ADR-0013).
 \end{itemize}
@@ -430,7 +428,28 @@ The ResNet-50 encoder (0.6239 BLEU-4) outperforms the scratch CNN encoder (0.594
 
 \section{Training Curves}
 \label{sec:curves}
-[Insert training curves: loss, PSNR/BLEU-4 per epoch for each run. See \texttt{outputs/figures/*\_curves.png}.]
+The training curves of the four backbone-comparison runs (full data, 30 epochs):
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/colorize_scratch_curves.png}\\
+\includegraphics[width=0.95\linewidth]{figures/colorize_resnet50_curves.png}
+\caption{Colorization training curves: scratch CNN (top) vs.\ pretrained
+ResNet-50 (bottom). Both runs plateau at the same PSNR level --- the 0.29\,dB
+gap of Table~\ref{tab:colorization_backbones} is inside the validation noise
+(Section~\ref{sec:selection_noise}).}
+\label{fig:curves_colorization}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/caption_scratch_curves.png}\\
+\includegraphics[width=0.95\linewidth]{figures/caption_resnet50_curves.png}
+\caption{Captioning training curves: scratch CNN encoder (top) vs.\ ResNet-50
+encoder (bottom). The ResNet-50 encoder stays above the scratch one across
+training (0.6239 vs.\ 0.5947 validation BLEU-4).}
+\label{fig:curves_captioning}
+\end{figure}
 
 \chapter{Hyperparameter Tuning}
 \label{ch:tuning}
@@ -470,7 +489,25 @@ Search space: \texttt{train.lr} $\in \{0.0003, 0.001, 0.003\}$ $\times$ \texttt{
 Decoder width 512 dominates (0.59--0.63 vs. 0.55--0.57 BLEU-4, no overlap). Learning rate is mild and monotone.
 
 \section{Grid vs. Random Comparison}
-[Insert comparison plots: \texttt{outputs/figures/colorization\_tuning\_comparison.png}, \texttt{outputs/figures/captioning\_tuning\_comparison.png}.]
+\label{sec:grid_vs_random}
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\linewidth]{figures/colorization_tuning_comparison.png}\\
+\includegraphics[width=0.9\linewidth]{figures/captioning_tuning_comparison.png}
+\caption{Grid vs.\ random search: best score vs.\ trial number (left) and
+score distribution (right) --- colorization (top), captioning (bottom).}
+\label{fig:tuning_comparison}
+\end{figure}
+For colorization the random search wins: 23.3355\,dB against the grid's
+23.1964\,dB (+0.14), with a higher mean as well (23.20 vs.\ 23.08) --- the
+good learning rate (5.77e-4) lies between grid points. Its total wall clock
+is also lower (3.1\,h vs.\ 9.1\,h), but the grid total is inflated by the
+single trial that hit the full-tmpfs incident (Section~\ref{sec:tmpfs});
+per-trial times are comparable ($\approx$31--35\,min for both). For
+captioning the grid edge (0.6339 vs.\ 0.6279 BLEU-4) is inside the
+selection noise (Section~\ref{sec:selection_noise}); both searches find the
+dominant parameter (hidden\_dim 512) at the same cost ($\approx$8\,min per
+trial).
 
 \chapter{Experiment Tracking}
 \label{ch:tracking}
@@ -505,13 +542,13 @@ All metrics reported with confidence intervals where applicable.
 
 \chapter{Explainability (M1)}
 \label{ch:explainability}
-\texttt{src/visualization/gradcam.py} implements Grad-CAM for the
-classifier: the gradient of the predicted class score is averaged over the
-last convolutional feature map, normalised and overlaid on the image.
-\texttt{scripts/make\_gradcam\_report.py} builds the figures below from the
-M1 checkpoints on the validation split: the 4 most confident \emph{correct}
-predictions and the 4 most confident \emph{mistakes} for each encoder, plus
-both encoders side by side on the same images.
+Grad-CAM is implemented in \texttt{src/visualization/gradcam.py}: the
+gradient of the predicted class score is averaged over the last
+convolutional feature map, normalised and overlaid on the image.
+The report figures come from \texttt{scripts/make\_gradcam\_report.py},
+run on the M1 checkpoints on the validation split: the 4 most confident
+\emph{correct} predictions and the 4 most confident \emph{mistakes} for
+each encoder, plus both encoders side by side on the same images.
 
 \begin{figure}[H]
 \centering
@@ -548,17 +585,34 @@ images (correct predictions and mistakes).}
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.9\linewidth]{figures/gradcam_resnet50_reg.png}
-\caption{Grad-CAM, ResNet-50: the 4 most confident correct predictions and
-the 4 most confident mistakes.}
-\label{fig:gradcam_resnet50}
+\includegraphics[width=0.85\linewidth]{figures/gradcam_resnet50_reg_correct.png}
+\caption{Grad-CAM, ResNet-50: the 4 most confident correct predictions
+(validation split).}
+\label{fig:gradcam_resnet50_correct}
 \end{figure}
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.9\linewidth]{figures/gradcam_scratch_cnn.png}
-\caption{Grad-CAM, scratch CNN, same layout.}
-\label{fig:gradcam_scratch}
+\includegraphics[width=0.85\linewidth]{figures/gradcam_resnet50_reg_wrong.png}
+\caption{Grad-CAM, ResNet-50: the 4 most confident mistakes
+(validation split).}
+\label{fig:gradcam_resnet50_wrong}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/gradcam_scratch_cnn_correct.png}
+\caption{Grad-CAM, scratch CNN: the 4 most confident correct predictions,
+same layout.}
+\label{fig:gradcam_scratch_correct}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/gradcam_scratch_cnn_wrong.png}
+\caption{Grad-CAM, scratch CNN: the 4 most confident mistakes,
+same layout.}
+\label{fig:gradcam_scratch_wrong}
 \end{figure}
 
 \chapter{Benchmarking}
@@ -611,7 +665,7 @@ Captioning (scratch encoder) & 0.5947 & 0.717 & — \\
 \label{ch:final_selection}
 
 \section{Selection Rule (Fixed Before Runs)}
-All candidates (2 backbone runs + 12 tuning trials per task) ranked by \textbf{validation} metric (PSNR / BLEU-4). Winner evaluated on test split \textbf{once per task} (ADR-0011). Improvement round candidates compete on the same validation split; the overall winner gets a second, \textbf{disclosed} test evaluation (ADR-0027).
+All candidates --- the two backbone runs, the twelve tuning trials and the improvement-round candidates --- are ranked by \textbf{validation} metric (PSNR / BLEU-4). The winner is evaluated on the test split \textbf{once per task} (ADR-0011). Improvement round candidates compete on the same validation split; the overall winner gets a second, \textbf{disclosed} test evaluation (ADR-0027).
 
 \section{All Candidates Ranked}
 \begin{table}[H]
@@ -683,6 +737,7 @@ Re-selection on validation (all candidates):
 \centering
 \caption{Second test evaluation (after improvement round).}
 \label{tab:second_test}
+{\small
 \begin{tabular}{lcccccc}
 \toprule
 Task & Model & BLEU-1 & BLEU-2 & BLEU-3 & BLEU-4 & ROUGE-L \\
@@ -691,6 +746,7 @@ Captioning (round 1) & caption\_resnet50\_grid\_t1 & 0.9159 & 0.8240 & 0.7396 & 
 Captioning (round 2) & \textbf{caption\_attention\_grid\_t2} & \textbf{0.9131} & \textbf{0.8258} & \textbf{0.7414} & \textbf{0.6575} & \textbf{0.7416} \\
 \bottomrule
 \end{tabular}
+}
 \end{table}
 
 Colorization test PSNR unchanged at 23.1605 dB (round-1 winner retained).
@@ -747,6 +803,7 @@ captioning pipeline does not load (it operates on cached embeddings); the
 image panel was made optional so the figure renders from captions alone.
 
 \section{A Full tmpfs Slowed the Experiment Matrix Down by 15$\times$}
+\label{sec:tmpfs}
 One colorization tuning trial took 6.2 hours instead of the usual median of
 about 36 minutes --- roughly $10$--$15\times$ slower --- because the
 environment's \texttt{tmpfs} filled up during the run. The trial's timing is
@@ -781,18 +838,20 @@ still reported alongside every final captioning comparison.
 \centering
 \caption{Team 23 contributions.}
 \label{tab:team}
-\begin{tabular}{lll}
+{\small
+\begin{tabular}{p{4.3cm} p{3.1cm} p{8.4cm}}
 \toprule
 Member & Role & Contribution \\
 \midrule
-Farida Waleed El Shabrawy (ID: \texttt{23P0230}) & Colorization lead (Task 2.1) & Colorization data pipeline (Lab conversion, rebalanced L1, augmentation), U-Net decoder, \texttt{ColorizationTrainer}, PSNR/SSIM/L1 evaluation, colorization tuning protocol and results \\
-Lara Sherif (ID: \texttt{23P0379}) & Captioning lead (Task 2.2) \textbf{and} shared infrastructure & Captioning data pipeline (embedding cache, vocabulary, pair dataset), LSTM decoder, \texttt{CaptionTrainer}, BLEU/ROUGE-L, captioning tuning protocol; plus shared contracts: CLI \texttt{--task} registry, task-agnostic tuning, MLflow tracking, configs, README, report, final archive \\
-Fady Joseph (ID: \texttt{23P0124}) & Shared infrastructure \& integration & CLI \texttt{--task} dispatcher, M1 encoder reuse, checkpoint config merge, experiment runner, test scripts, packaging, Drive upload, demo video \\
+Lara Sherif (ID: \texttt{23P0379}) & Data + evaluation lead \textbf{and} shared infrastructure & Colorization data pipeline (Lab conversion, paired augmentation), captioning data pipeline (embedding cache, vocabulary, pair dataset), splits and deterministic loaders; PSNR/SSIM/L1 and BLEU/ROUGE-L metrics, benchmarking, visualizations; plus shared infrastructure: CLI \texttt{--task} registry, task-agnostic tuning framework, MLflow tracking, configs, README, report, final archive \\
+Fady Joseph (ID: \texttt{23P0124}) & Colorization lead (Task 2.1) & U-Net decoder and colorization head on the M1 encoder, \texttt{ColorizationTrainer} and loss, colorization pipeline and tuning protocol and results; M1 encoder backbone contract (\texttt{feature\_maps()}), shared trainer/tracking base, packaging, demo video \\
+Farida Waleed El Shabrawy (ID: \texttt{23P0230}) & Captioning lead (Task 2.2) & Captioning models (LSTM/GRU and attention decoders on the frozen encoder), \texttt{CaptionTrainer}, greedy and beam decoding, captioning pipeline and tuning protocol and results \\
 \bottomrule
 \end{tabular}
+}
 \end{table}
 
-Roles confirmed 14 Dec 2026 (ADR-0003).
+Roles finalized 17 Dec 2026 (ADR-0003; per-file ownership in \texttt{participation.md}).
 
 \chapter{References}
 \label{ch:refs}
