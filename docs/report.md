@@ -264,8 +264,10 @@ evaluation: `python -m src.cli evaluate --config configs/cls_resnet50_reg.yaml
 --checkpoint outputs/checkpoints/resnet50_reg/best.pt`.*
 
 **From scratch vs. transfer.** The regularised ResNet-50 beats the best
-scratch CNN by 32 points of validation accuracy (83.00 vs. 50.83), and the
-tested gap is 20 points (80.29 top-5 for scratch vs. 91.32 for ResNet-18).
+scratch CNN by 32 points of validation accuracy (83.00 vs. 50.83). Against
+the ResNet-18 — the transfer model with a full test evaluation — the
+scratch CNN is 20 points behind in top-1 test accuracy (51.24 vs. 71.49)
+and 11 points behind in top-5 (80.29 vs. 91.32).
 CUB-200 has 200 fine-grained classes with ~30 images each, so ImageNet
 features are worth far more than what 5,394 images can teach from scratch.
 The same conclusion shows up in Grad-CAM (Section 8): the transfer model

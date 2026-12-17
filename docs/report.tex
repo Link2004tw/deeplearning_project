@@ -287,9 +287,10 @@ initial setup.
 
 \section{From Scratch vs.\ Transfer}
 The regularised ResNet-50 beats the best scratch CNN by 32 points of
-validation accuracy (83.00 vs.\ 50.83), and by 20 points of test accuracy
-against the ResNet-18 (80.29 top-5 for the scratch CNN vs.\ 91.32 for
-ResNet-18). The size of the gap is what CUB-200 suggests: 200 fine-grained
+validation accuracy (83.00 vs.\ 50.83). Against the ResNet-18 --- the
+transfer model with a full test evaluation --- the scratch CNN is 20 points
+behind in top-1 test accuracy (51.24 vs.\ 71.49) and 11 points behind in
+top-5 (80.29 vs.\ 91.32). The size of the gap is what CUB-200 suggests: 200 fine-grained
 classes with about 30 images each, where ImageNet features already encode
 edges, textures and object parts that the scratch encoder has to learn from
 5{,}394 training images. The Grad-CAM comparison
