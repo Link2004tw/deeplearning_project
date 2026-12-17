@@ -55,13 +55,13 @@ def length_diagnostics(
     references: Sequence[Sequence[str]],
     hypotheses: Sequence[str],
 ) -> Dict[str, float]:
-    """How long are the generated captions, and how does that hit BLEU?
+    """Length and diversity diagnostics for generated captions.
 
     Corpus BLEU contains a brevity penalty: if the generated captions are
     shorter than the references, every BLEU score is multiplied by
-    ``exp(1 - ref_len / hyp_len)``. On this dataset a decoder that stops early
-    loses a large part of its BLEU, so the length statistics are reported next
-    to the BLEU scores - they are what makes a BLEU number interpretable.
+    ``exp(1 - ref_len / hyp_len)``. A low unique-caption ratio is the other
+    common failure mode: the decoder emits one safe caption for every image.
+    Both are reported next to BLEU so the score can be interpreted.
     """
     ref_lengths = []
     for refs in references:
@@ -74,6 +74,14 @@ def length_diagnostics(
     brevity_penalty = 1.0
     if hyp_total and ref_total and hyp_total < ref_total:
         brevity_penalty = math.exp(1 - ref_total / hyp_total)
+    unique_caption_ratio = (
+        len(set(hypotheses)) / len(hypotheses) if hypotheses else 0.0
+    )
+    empty_caption_ratio = (
+        sum(not tokenize(h) for h in hypotheses) / len(hypotheses)
+        if hypotheses
+        else 0.0
+    )
     return {
         "mean_generated_length": float(sum(hyp_lengths) / len(hyp_lengths))
         if hyp_lengths
@@ -84,6 +92,8 @@ def length_diagnostics(
         "brevity_penalty": brevity_penalty,
         "generated_length_total": float(hyp_total),
         "reference_length_total": float(ref_total),
+        "unique_caption_ratio": float(unique_caption_ratio),
+        "empty_caption_ratio": float(empty_caption_ratio),
     }
 
 
