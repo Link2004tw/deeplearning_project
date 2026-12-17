@@ -33,6 +33,10 @@ def test_compute_metrics_perfect():
     assert metrics["top5_accuracy"] == 1.0
     assert metrics["macro_f1"] == 1.0
     assert metrics["weighted_f1"] == 1.0
+    assert metrics["macro_precision"] == 1.0
+    assert metrics["macro_recall"] == 1.0
+    assert metrics["weighted_precision"] == 1.0
+    assert metrics["weighted_recall"] == 1.0
 
 
 def test_compute_metrics_known_confusion():
@@ -49,6 +53,10 @@ def test_compute_metrics_known_confusion():
     assert abs(metrics["accuracy"] - 6/9) < 1e-6
     assert abs(metrics["macro_f1"] - 0.656) < 0.02
     assert abs(metrics["weighted_f1"] - 0.656) < 0.02
+    assert "macro_precision" in metrics
+    assert "macro_recall" in metrics
+    assert "weighted_precision" in metrics
+    assert "weighted_recall" in metrics
 
 
 def test_top_k_accuracy():

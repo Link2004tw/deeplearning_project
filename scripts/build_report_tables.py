@@ -767,6 +767,21 @@ def spike_table_latex() -> str:
     return "\n".join(lines)
 
 
+def _short_floats(text: str) -> str:
+    """Compact machine-generated labels for the printed tables.
+
+    Long floats become scientific notation (``0.0005769520250036253`` ->
+    ``5.77e-04``; values a human typed are left untouched) and redundant
+    parameter-path prefixes are dropped (``train.lr``,
+    ``model.decoder_kwargs.hidden_dim``), because the unbreakable tokens
+    would otherwise stretch the table past the page margin.
+    """
+    text = re.sub(r"\d+\.\d{10,}", lambda m: f"{float(m.group()):.2e}", text)
+    for prefix in ("model.decoder_kwargs.", "model.", "train."):
+        text = text.replace(prefix, "")
+    return text
+
+
 def final_candidates_table_latex() -> str:
     from src.tuning.selection import TASKS, collect_candidates, select_winner
 
@@ -779,7 +794,11 @@ def final_candidates_table_latex() -> str:
             continue
         winner = select_winner(candidates, task)
         lines.append(rf"\subsection*{{{task} --- selection metric: {metric} (validation)}}")
-        lines.append(r"\begin{tabular}{cllc}")
+        # The candidate labels are long (search method + full parameter list),
+        # so the column wraps; \small + tight tabcolsep keep the table inside
+        # the text width.
+        lines.append(r"{\small\setlength{\tabcolsep}{4pt}")
+        lines.append(r"\begin{tabular}{cp{7.6cm}lc}")
         lines.append(r"\toprule")
         lines.append(rf"Rank & Candidate & Source & {metric.upper()} \\")
         lines.append(r"\midrule")
@@ -787,11 +806,11 @@ def final_candidates_table_latex() -> str:
             sorted(candidates, key=lambda c: -c.value), start=1
         ):
             mark = r" \textbf{($\leftarrow$ selected)}" if candidate is winner else ""
-            label = escape_latex(candidate.label)
+            label = escape_latex(_short_floats(candidate.label))
             lines.append(
                 f"{rank} & {label}{mark} & {candidate.source} & {fmt_latex(candidate.value, 4)} \\\\"
             )
-        lines.extend([r"\bottomrule", r"\end{tabular}", ""])
+        lines.extend([r"\bottomrule", r"\end{tabular}", r"}", ""])
     return "\n".join(lines)
 
 
@@ -810,18 +829,20 @@ def selection_noise_table_latex() -> str:
         metric = spec["metric"]
         unit = " dB" if metric == "psnr" else ""
         lines.append(rf"\subsection*{{{task} --- the metric of one run, epoch by epoch}}")
-        lines.append(r"\begin{tabular}{lcccc}")
+        # Same wrapping \small table as final_candidates: the labels are long.
+        lines.append(r"{\small\setlength{\tabcolsep}{4pt}")
+        lines.append(r"\begin{tabular}{p{7.6cm}cccc}")
         lines.append(r"\toprule")
-        lines.append(r"Candidate & best epoch & runner-up epoch & gap & std (last 10 epochs) \\")
+        lines.append(r"Candidate & best epoch & runner-up & gap & std (last 10) \\")
         lines.append(r"\midrule")
         for row in rows:
             lines.append(
-                f"{escape_latex(row['label'])} & {fmt_latex(row['best'], 4)}{unit} & "
+                f"{escape_latex(_short_floats(row['label']))} & {fmt_latex(row['best'], 4)}{unit} & "
                 f"{fmt_latex(row['runner_up'], 4)}{unit} & "
                 f"{fmt_latex(row['best_vs_runner_up'], 3)}{unit} & "
                 f"{fmt_latex(row['last10_std'], 3)}{unit} \\\\"
             )
-        lines.extend([r"\bottomrule", r"\end{tabular}", ""])
+        lines.extend([r"\bottomrule", r"\end{tabular}", r"}", ""])
     return "\n".join(lines).rstrip()
 
 

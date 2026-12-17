@@ -83,6 +83,10 @@ def main() -> int:
             n_correct=4,
             n_wrong=4,
             save_path=str(path),
+            # The report includes the two halves separately: the full 8-row
+            # strip is taller than a printed page.
+            save_correct_path=str(out_dir / f"gradcam_{name}_correct.png"),
+            save_wrong_path=str(out_dir / f"gradcam_{name}_wrong.png"),
         )
         print(f"Grad-CAM grid ({name}): {path}")
 
