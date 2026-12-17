@@ -12,3 +12,6 @@ mlflow>=2.9
 pytest>=7.4
 opencv-python>=4.8.0
 datasets>=2.14
+imagehash>=4.3
+nltk>=3.9
+rouge-score>=1.1

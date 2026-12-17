@@ -1,3 +1,6 @@
+import random
+
+import numpy as np
 import torch
 from torch.utils.data import DataLoader, Dataset
 
@@ -24,14 +27,23 @@ class CUBDataset(Dataset):
             image = self.transform(image)
         return image, row["label"]
 
+
+def _seed_worker(worker_id):
+    """Give every DataLoader worker its own reproducible seed (augmentation uses random/numpy)."""
+    seed = torch.initial_seed() % 2**32
+    random.seed(seed)
+    np.random.seed(seed)
+
+
 def make_loader(ds, batch_size, shuffle, num_workers=0, seed=42, collate_fn=None):
     """The ONE place where DataLoaders are built (classification, colorization, captioning all use it)."""
     g = torch.Generator()
-    g.manual_seed(seed)                       
+    g.manual_seed(seed)                       # same seed -> same shuffling order on every run
     return DataLoader(ds, batch_size, shuffle=shuffle, num_workers=num_workers,
                       pin_memory=torch.cuda.is_available(), generator=g,
                       worker_init_fn=_seed_worker, persistent_workers=num_workers > 0,
                       collate_fn=collate_fn)
+
 
 def build_dataloaders(cfg: dict):
     """
@@ -56,12 +68,10 @@ def build_dataloaders(cfg: dict):
     val_ds = CUBDataset(train_data, val_idx, eval_tf)      
     test_ds = CUBDataset(test_data, range(len(test_data)), eval_tf)
 
-    bs = cfg.get("batch_size", 32)
-    nw = cfg.get("num_workers", 0)
-    pin = torch.cuda.is_available()
-    train_loader = make_loader(train_ds, bs, shuffle=True, num_workers=nw, pin_memory=pin)
-    val_loader = make_loader(val_ds, bs, shuffle=False, num_workers=nw, pin_memory=pin)
-    test_loader = make_loader(test_ds, bs, shuffle=False, num_workers=nw, pin_memory=pin)
+    bs, nw, seed = cfg.get("batch_size", 32), cfg.get("num_workers", 0), cfg.get("seed", 42)
+    train_loader = make_loader(train_ds, bs, True, nw, seed)
+    val_loader = make_loader(val_ds, bs, False, nw, seed)
+    test_loader = make_loader(test_ds, bs, False, nw, seed)
 
     class_names = get_class_names(train_data)
     meta = {"num_classes": len(class_names), "class_names": class_names}
