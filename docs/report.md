@@ -1,6 +1,7 @@
 # From Pixels to Language — CUB-200-2011 Classification, Colorization and Captioning
 
 **Course:** CSE 485/488 Deep Learning · **Milestone 2 (Tasks 2.1 + 2.2)** · due 18 Dec 2026
+**Team 23:** Fady Joseph (23P0124) · Lara Sherif (23P0379) · Farida Waleed El Shabrawy (23P0230)
 **Dataset:** CUB-200-2011 (`Multimodal-Fatima/CUB_train` + `CUB_test`), 11,788 images, 200 bird species, 10 captions per image
 **Hardware:** one NVIDIA RTX 3060 Laptop GPU (5.69 GB), 16 CPU cores, 15 GB RAM
 
@@ -1184,12 +1185,11 @@ captions — are the first things we would try with more GPU time.
 
 | Member | Owner | Contribution |
 |---|---|---|
-| (to fill) | Colorization lead (Task 2.1) | Colorization data pipeline (Lab conversion, rebalanced L1, augmentation), U-Net decoder, `ColorizationTrainer`, PSNR/SSIM/L1 evaluation, the colorization tuning protocol and its results |
-| (to fill) | Captioning lead (Task 2.2) **and** shared infrastructure | Captioning data pipeline (embedding cache, vocabulary, pair dataset), LSTM decoder, `CaptionTrainer`, BLEU/ROUGE-L, the captioning tuning protocol; plus the shared contracts: the CLI `--task` registry, the task-agnostic tuning, the MLflow tracking, the configs, the README, this report and the final archive |
-| | | |
+| Farida Waleed El Shabrawy (23P0230) | Colorization lead (Task 2.1) | Colorization data pipeline (Lab conversion, rebalanced L1, augmentation), U-Net decoder, `ColorizationTrainer`, PSNR/SSIM/L1 evaluation, the colorization tuning protocol and its results |
+| Lara Sherif (23P0379) | Captioning lead (Task 2.2) **and** shared infrastructure | Captioning data pipeline (embedding cache, vocabulary, pair dataset), LSTM decoder, `CaptionTrainer`, BLEU/ROUGE-L, the captioning tuning protocol; plus the shared contracts: the CLI `--task` registry, the task-agnostic tuning, the MLflow tracking, the configs, the README, this report and the final archive |
+| Fady Joseph (23P0124) | Shared infrastructure & integration | CLI `--task` dispatcher, M1 encoder reuse, checkpoint config merge, experiment runner, test scripts, packaging, Drive upload, demo video |
 
-*Roles confirmed on 14 Dec 2026; the names go in before the submission
-(ADR-0003).*
+*Roles confirmed on 14 Dec 2026 (ADR-0003).*
 
 ---
 
