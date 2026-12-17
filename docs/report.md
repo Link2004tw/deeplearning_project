@@ -236,6 +236,69 @@ image caption ─► token embedding ─┐                            │
 
 ---
 
+## Milestone 1 — Classification and Encoder Training (Task 1)
+
+Milestone 1 produced the two visual encoders every later task reuses: a CNN
+trained from scratch (`configs/cls_scratch.yaml`, ResNet-8 style: 4 stages of
+64/128/256/512 channels, dropout 0.4, SGD nesterov lr 0.01, weight decay
+1e-3, cosine schedule with 5-epoch warmup, label smoothing 0.1, mixup 0.2,
+random erasing 0.25, AMP, early stopping patience 15) and ImageNet-pretrained
+backbones (ResNet-18; ResNet-50 in baseline/simple/regularised/320px
+variants — the regularised ResNet-50, `configs/cls_resnet50_reg.yaml`, is the
+encoder reused by Tasks 2.1 and 2.2).
+
+| Model | Val acc | Test acc | Test top-5 | Test macro-F1 |
+|---|---:|---:|---:|---:|
+| Scratch CNN (20-epoch handoff baseline) | 7.67 | 7.06 | 24.20 | 5.23 |
+| Scratch CNN (SGD recipe) | 44.83 | 49.65 | 78.24 | — |
+| Scratch CNN (regularised, final) | 50.83 | 51.24 | 80.29 | — |
+| ResNet-18 | 72.00 | 71.49 | 91.32 | 71.56 |
+| ResNet-50 (baseline, SGD) | 68.67 | — | — | — |
+| ResNet-50 (simple, AdamW) | 79.00 | — | — | — |
+| ResNet-50 (regularised, AdamW) | **83.00** | — | — | — |
+
+*All numbers in %; val acc for the ResNet-50 rows from the MLflow runs
+(`docs/mlflow_runs.csv`), the scratch and ResNet-18 test rows from
+`handoff/metrics.csv`. The ResNet-50 test evaluation is the single test
+evaluation: `python -m src.cli evaluate --config configs/cls_resnet50_reg.yaml
+--checkpoint outputs/checkpoints/resnet50_reg/best.pt`.*
+
+**From scratch vs. transfer.** The regularised ResNet-50 beats the best
+scratch CNN by 32 points of validation accuracy (83.00 vs. 50.83), and the
+tested gap is 20 points (80.29 top-5 for scratch vs. 91.32 for ResNet-18).
+CUB-200 has 200 fine-grained classes with ~30 images each, so ImageNet
+features are worth far more than what 5,394 images can teach from scratch.
+The same conclusion shows up in Grad-CAM (Section 8): the transfer model
+attends to the whole bird, the scratch model to a single texture patch.
+
+### Hyperparameter tuning (Task 1)
+
+Both methods search the same two hyperparameters of the scratch CNN over the
+same data and epoch budget:
+
+- **Grid** (`configs/tuning_grid.yaml`): `train.lr` ∈ {5e-4, 2e-3, 5e-3} ×
+  `data.batch_size` ∈ {32, 64} — 6 grid cells.
+- **Random** (`configs/tuning_random.yaml`): `train.lr` log-uniform on
+  [5e-4, 5e-3] × `data.batch_size` ∈ {32, 64} — 6 trials, seed 42.
+
+```bash
+python -m src.cli tune --config configs/tuning_grid.yaml
+python -m src.cli tune --config configs/tuning_random.yaml
+```
+
+Trial CSVs and comparison plots land in `outputs/tuning/classification/`;
+`scripts/build_report_tables.py` renders them as
+`outputs/tables/classification_tuning{,_summary}.tex` (the LaTeX report
+includes both tables).
+
+<!-- table:classification_tuning_summary -->
+<!-- /table -->
+
+<!-- table:classification_tuning -->
+<!-- /table -->
+
+---
+
 ## 4. Experiments
 
 ### 4.1 Protocol
@@ -598,6 +661,12 @@ builds the figures from the M1 checkpoints on the **validation** split:
 | `gradcam_resnet50_reg.png` | ResNet50: the 4 most confident **correct** predictions and the 4 most confident **mistakes** |
 | `gradcam_scratch_cnn.png` | the same for the scratch CNN |
 | `gradcam_comparison.png` | both encoders on the same images, side by side |
+
+![Grad-CAM comparison: scratch CNN vs ResNet-50 on the same validation images, correct predictions and mistakes](figures/gradcam_comparison.png)
+
+![Grad-CAM: ResNet-50, most confident correct predictions and mistakes](figures/gradcam_resnet50_reg.png)
+
+![Grad-CAM: scratch CNN, most confident correct predictions and mistakes](figures/gradcam_scratch_cnn.png)
 
 **What the heat maps show**
 

@@ -150,7 +150,65 @@ CUB-200-2011 \cite{wah2011caltech} contains 11,788 images across 200 bird specie
 
 \section{Exploratory Data Analysis}
 \label{sec:eda}
-[Insert EDA plots: class distribution, image size statistics, caption length distribution, color histograms in Lab space. See \texttt{outputs/figures/eda\_*.png}.]
+The EDA (\texttt{src/data/eda.py}; machine-readable summary in
+\texttt{outputs/eda\_summary.json}) established:
+\begin{itemize}
+    \item \textbf{Class balance:} 200 species with 29--30 training images each
+      (mean 29.97) --- effectively balanced, so accuracy and macro-F1 are both
+      meaningful and no resampling is needed.
+    \item \textbf{Images:} 121--500\,px on both axes; 5{,}990 RGB and 4
+      grayscale (\texttt{L}) images. No corrupted files, one duplicate inside
+      the training split, zero overlap between train and test. The 4
+      grayscale images carry no chroma.
+    \item \textbf{Captions:} every image has 10 captions. Splitting the
+      newline-joined \texttt{description} string and cleaning it removed 640
+      duplicate or empty captions; the remaining captions are 1--66 words
+      long (mean 15.3). The raw vocabulary of 6{,}690 types shrinks to 3{,}592
+      after normalisation and 469 typo repairs (\texttt{outputs/typo\_map.json});
+      1{,}471 words occur only once, and \texttt{min\_freq} $=3$ leaves 1{,}568
+      tokens for the caption vocabulary.
+    \item \textbf{Implication for augmentation:} object-centric, often
+      partially occluded birds (branches, reeds) motivate random resized
+      cropping, horizontal flips and small rotations
+      (Section~\ref{sec:aug}). Colour jitter and random erasing help
+      classification but must be off for colourisation, where they would
+      alter or destroy the colour target.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\IfFileExists{../outputs/figures/sample_images.png}{\includegraphics[width=0.9\linewidth]{../outputs/figures/sample_images.png}}{\fbox{\texttt{outputs/figures/sample\_images.png} --- regenerate with \texttt{src/data/eda.py}}}
+\caption{Sample training images.}
+\label{fig:eda_samples}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\IfFileExists{../outputs/figures/class_distribution.png}{\includegraphics[width=0.75\linewidth]{../outputs/figures/class_distribution.png}}{\fbox{\texttt{outputs/figures/class\_distribution.png}}}
+\caption{Class distribution: 29--30 training images per species.}
+\label{fig:eda_classes}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\IfFileExists{../outputs/figures/image_stats.png}{\includegraphics[width=0.75\linewidth]{../outputs/figures/image_stats.png}}{\fbox{\texttt{outputs/figures/image\_stats.png}}}
+\caption{Image size and channel statistics.}
+\label{fig:eda_image_stats}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\IfFileExists{../outputs/figures/caption_stats.png}{\includegraphics[width=0.75\linewidth]{../outputs/figures/caption_stats.png}}{\fbox{\texttt{outputs/figures/caption\_stats.png}}}
+\caption{Caption length and vocabulary statistics.}
+\label{fig:eda_caption_stats}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\IfFileExists{../outputs/figures/augmentation_examples.png}{\includegraphics[width=0.85\linewidth]{../outputs/figures/augmentation_examples.png}}{\fbox{\texttt{outputs/figures/augmentation\_examples.png}}}
+\caption{Augmentation examples.}
+\label{fig:eda_augmentation}
+\end{figure}
 
 \section{Preprocessing}
 \begin{itemize}
@@ -164,6 +222,108 @@ Geometric only (ADR-0010): random resized crop (scale 0.6--1.0), horizontal flip
 
 \section{Colorization Targets}
 The $ab$ channels are the regression target. Class rebalancing over the joint $ab$ histogram (10 bins, $\gamma=0.5$) weights rare colors higher (ADR-0013).
+
+\chapter{Milestone 1 --- Classification and Encoder Training (Task 1)}
+\label{ch:m1}
+
+Milestone 1 produced the two visual encoders that every later task reuses: a
+CNN trained from scratch and ImageNet-pretrained backbones (transfer
+learning). This chapter records the models and recipe, the
+scratch-vs-transfer comparison and the hyperparameter-tuning protocol; the
+Grad-CAM analysis of the same models is in Chapter~\ref{ch:explainability}.
+
+\section{Models and Training Recipes}
+\textbf{Scratch CNN} (\texttt{configs/cls\_scratch.yaml}): a ResNet-8-style
+network, 4 stages of 64/128/256/512 channels, global average pooling to a
+512-d vector and a linear head with dropout 0.4. Trained with SGD (nesterov,
+momentum 0.9), lr 0.01, weight decay $10^{-3}$, cosine schedule with a
+5-epoch linear warmup, label smoothing 0.1, mixup $\alpha=0.2$, random
+erasing $p=0.25$, AMP, early stopping on validation accuracy (patience 15)
+and a 150-epoch budget. Augmentation: random resized crop (scale 0.6--1.0),
+horizontal flip, rotation ($\pm 15^\circ$), colour jitter 0.4, random
+erasing; input $256\times256$.
+
+\textbf{Transfer learning.} Torchvision ResNet-18 and ResNet-50 with the
+classification head replaced. ResNet-50 was trained in four variants:
+baseline (SGD), simple (AdamW), regularised (AdamW with label smoothing,
+mixup and erasing) and a 320\,px input. The regularised ResNet-50
+(\texttt{configs/cls\_resnet50\_reg.yaml}) is the encoder reused as the
+backbone of Tasks 2.1 and 2.2. One BatchNorm caveat cost a full run: freezing
+the BN statistics while the backbone trains collapses the activations (the
+loss pins at $\ln 200$), so BN stays in training mode.
+
+\section{Classification Results}
+\begin{table}[H]
+\centering
+\caption{Milestone 1 classification results (\%). The ResNet-50 variants
+were trained before the M2 test protocol; their test columns are filled by
+the single test evaluation
+(\texttt{python -m src.cli evaluate --config configs/cls\_resnet50\_reg.yaml
+--checkpoint outputs/checkpoints/resnet50\_reg/best.pt}).}
+\label{tab:m1_results}
+\small
+\begin{tabular}{lrrrr}
+\toprule
+Model & Val acc & Test acc & Test top-5 & Test macro-F1 \\
+\midrule
+Scratch CNN (20-epoch handoff baseline) & 7.67 & 7.06 & 24.20 & 5.23 \\
+Scratch CNN (SGD recipe) & 44.83 & 49.65 & 78.24 & -- \\
+Scratch CNN (regularised, final) & 50.83 & 51.24 & 80.29 & -- \\
+ResNet-18 & 72.00 & 71.49 & 91.32 & 71.56 \\
+ResNet-50 (baseline, SGD) & 68.67 & -- & -- & -- \\
+ResNet-50 (simple, AdamW) & 79.00 & -- & -- & -- \\
+ResNet-50 (regularised, AdamW) & \textbf{83.00} & -- & -- & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Validation accuracy is the selection metric; the test split is reported
+once per model, the same rule the M2 tasks follow
+(Chapter~\ref{ch:final_selection}). The 20-epoch handoff baseline shows how
+much of the scratch gain comes from the recipe rather than the architecture:
+the same CNN moves from 7.67 to 50.83 validation accuracy once SGD with
+warmup and cosine, label smoothing, mixup and random erasing replace the
+initial setup.
+
+\section{From Scratch vs.\ Transfer}
+The regularised ResNet-50 beats the best scratch CNN by 32 points of
+validation accuracy (83.00 vs.\ 50.83), and by 20 points of test accuracy
+against the ResNet-18 (80.29 top-5 for the scratch CNN vs.\ 91.32 for
+ResNet-18). The size of the gap is what CUB-200 suggests: 200 fine-grained
+classes with about 30 images each, where ImageNet features already encode
+edges, textures and object parts that the scratch encoder has to learn from
+5{,}394 training images. The Grad-CAM comparison
+(Chapter~\ref{ch:explainability}) shows the consequence spatially: the
+transfer model attends to the whole bird, the scratch model to a single
+compact texture patch. Transfer learning is therefore the encoder of choice
+for Tasks 2.1 and 2.2.
+
+\section{Hyperparameter Tuning (Task 1)}
+\label{sec:m1_tuning}
+Both methods search the same two hyperparameters of the scratch CNN over the
+same data and epoch budget, so the comparison is fair:
+\begin{itemize}
+    \item \textbf{Grid search} (\texttt{configs/tuning\_grid.yaml}):
+      \texttt{train.lr} $\in \{5\times10^{-4}, 2\times10^{-3}, 5\times10^{-3}\}$
+      $\times$ \texttt{data.batch\_size} $\in \{32, 64\}$ --- 6 grid cells.
+    \item \textbf{Random search} (\texttt{configs/tuning\_random.yaml}):
+      \texttt{train.lr} log-uniform on $[5\times10^{-4}, 5\times10^{-3}]$
+      $\times$ \texttt{data.batch\_size} $\in \{32, 64\}$ --- 6 trials, seed 42.
+\end{itemize}
+\begin{lstlisting}[style=mystyle, language=bash]
+python -m src.cli tune --config configs/tuning_grid.yaml
+python -m src.cli tune --config configs/tuning_random.yaml
+\end{lstlisting}
+Every trial gets its own tracked run and checkpoint directory; the trial
+CSVs and comparison plots land in \texttt{outputs/tuning/classification/}.
+
+\input{outputs/tables/classification_tuning_summary.tex}
+
+\input{outputs/tables/classification_tuning.tex}
+
+% TODO(team): add 2--4 sentences after the tuning runs: did grid or random
+% find the better validation accuracy, which hyperparameter mattered, how
+% did the total time compare?
 
 \chapter{Models}
 \label{ch:models}
@@ -344,14 +504,61 @@ All metrics reported with confidence intervals where applicable.
 
 \chapter{Explainability (M1)}
 \label{ch:explainability}
-Grad-CAM on the M1 classification models (ResNet-50, scratch CNN, ResNet-18):
-\begin{itemize}
-    \item Target layer: last convolutional layer of the encoder.
-    \item Correct predictions: heatmaps localize discriminative bird parts (head, wing patterns).
-    \item Wrong predictions: heatmaps often focus on background or non-discriminative regions.
-    \item Comparison: ResNet-50 attention is sharper; scratch CNN is more diffuse.
-\end{itemize}
-[Insert Grad-CAM grids: \texttt{outputs/figures/gradcam\_*.png}. See \texttt{scripts/make\_gradcam\_report.py}.]
+\texttt{src/visualization/gradcam.py} implements Grad-CAM for the
+classifier: the gradient of the predicted class score is averaged over the
+last convolutional feature map, normalised and overlaid on the image.
+\texttt{scripts/make\_gradcam\_report.py} builds the figures below from the
+M1 checkpoints on the validation split: the 4 most confident \emph{correct}
+predictions and the 4 most confident \emph{mistakes} for each encoder, plus
+both encoders side by side on the same images.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/gradcam_comparison.png}
+\caption{Grad-CAM, scratch CNN vs.\ ResNet-50, on the same validation
+images (correct predictions and mistakes).}
+\label{fig:gradcam_comparison}
+\end{figure}
+
+\textbf{What the heat maps show.}
+\begin{enumerate}
+    \item \textbf{Both encoders look at the bird, not at the frame.} On the
+      correct predictions the activation covers the body (chest, flanks, the
+      whole silhouette).
+    \item \textbf{The ResNet-50 spreads its attention, the scratch CNN
+      concentrates it.} On the Northern Flicker the ResNet-50 covers the whole
+      breast, while the scratch CNN's activation is a compact blob on one
+      small region (e.g.\ the shoulder of the Black-throated Blue Warbler).
+      That is what a local texture cue looks like, and it is consistent with
+      the 20-point accuracy gap (Chapter~\ref{ch:m1}).
+    \item \textbf{The mistakes look at the wrong evidence.} In the wrong
+      predictions both models move to a coarse cue shared by the confused
+      pair --- the head (Red-bellied Woodpecker $\to$ Northern Flicker) or
+      the branches behind the bird. Fine-grained species differ in small
+      details (bill shape, wing bars, eye stripe), which a head-level cue
+      cannot resolve.
+    \item \textbf{The transfer advantage is visible in the comparison
+      figure.} On the Mangrove Cuckoo the scratch encoder predicts a
+      \emph{different} cuckoo (Yellow-billed Cuckoo, 0.31) while the
+      ResNet-50 classifies it correctly (Mangrove Cuckoo, 0.41); the
+      ResNet-50 activation covers head and body, the scratch's sits on the
+      breast only.
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\linewidth]{figures/gradcam_resnet50_reg.png}
+\caption{Grad-CAM, ResNet-50: the 4 most confident correct predictions and
+the 4 most confident mistakes.}
+\label{fig:gradcam_resnet50}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\linewidth]{figures/gradcam_scratch_cnn.png}
+\caption{Grad-CAM, scratch CNN, same layout.}
+\label{fig:gradcam_scratch}
+\end{figure}
 
 \chapter{Benchmarking}
 \label{ch:benchmarking}
