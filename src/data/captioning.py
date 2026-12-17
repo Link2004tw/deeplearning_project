@@ -21,9 +21,10 @@ from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import torch
-from torch.utils.data import DataLoader, Dataset
+from torch.utils.data import Dataset
 
 from src.data.captions import PAD, Vocabulary, clean_caption, split_description
+from src.data.dataloader import make_loader
 from src.data.load_data import get_class_names, load_data
 from src.data.splits import make_split
 from src.data.transform import get_test_transform
@@ -104,6 +105,8 @@ class CaptionPairDataset(Dataset):
         self.image_indices = list(image_indices)
         self.vocab = vocab
         self.max_len = int(max_len)
+        if self.max_len < 1:
+            raise ValueError("max_len must be at least 1")
         self.caption_tokens: List[List[List[int]]] = []
         for index in self.image_indices:
             captions = image_captions(hf_dataset[index])
@@ -112,9 +115,11 @@ class CaptionPairDataset(Dataset):
             )
 
     def _encode(self, caption: str) -> List[int]:
-        ids = self.vocab.encode(caption)[1:]  # drop <sos>; the model adds it
-        if len(ids) > self.max_len:
-            ids = ids[: self.max_len]
+        # ``Vocabulary.encode`` includes both <sos> and <eos>. The dataset
+        # stores the model inputs without <sos> (the trainer adds it), so ask
+        # for one extra slot and remove only <sos>. This keeps the stored
+        # sequence within max_len while preserving the final <eos> marker.
+        ids = self.vocab.encode(caption, max_len=self.max_len + 1)[1:]
         return ids
 
     def __len__(self) -> int:
@@ -194,12 +199,12 @@ def extract_embeddings(
     encoder.to(device)
     transform = get_test_transform(image_size)
     dataset = ImageOnlyDataset(hf_dataset, indices, transform)
-    loader = DataLoader(
+    loader = make_loader(
         dataset,
         batch_size=batch_size,
         shuffle=False,
         num_workers=num_workers,
-        pin_memory=torch.cuda.is_available(),
+        seed=42,
     )
     chunks: List[torch.Tensor] = []
     for images in loader:
@@ -236,12 +241,12 @@ def extract_feature_maps(
     encoder.to(device)
     transform = get_test_transform(image_size)
     dataset = ImageOnlyDataset(hf_dataset, indices, transform)
-    loader = DataLoader(
+    loader = make_loader(
         dataset,
         batch_size=batch_size,
         shuffle=False,
         num_workers=num_workers,
-        pin_memory=torch.cuda.is_available(),
+        seed=42,
     )
     chunks: List[torch.Tensor] = []
     for images in loader:
@@ -513,18 +518,37 @@ def build_captioning_dataloaders(cfg: Dict):
     test_image_ds = CaptionImageDataset(test_features, range(len(test_data)))
 
     bs = int(cfg.get("batch_size", 64))
-    pin = torch.cuda.is_available()
-    train_loader = DataLoader(
-        train_ds, bs, shuffle=True, num_workers=0, pin_memory=pin, collate_fn=caption_collate
+    seed = int(cfg.get("seed", 42))
+    train_loader = make_loader(
+        train_ds,
+        bs,
+        shuffle=True,
+        num_workers=0,
+        seed=seed,
+        collate_fn=caption_collate,
     )
-    val_loader = DataLoader(
-        val_ds, bs, shuffle=False, num_workers=0, pin_memory=pin, collate_fn=caption_collate
+    val_loader = make_loader(
+        val_ds,
+        bs,
+        shuffle=False,
+        num_workers=0,
+        seed=seed,
+        collate_fn=caption_collate,
     )
-    test_loader = DataLoader(
-        test_ds, bs, shuffle=False, num_workers=0, pin_memory=pin, collate_fn=caption_collate
+    test_loader = make_loader(
+        test_ds,
+        bs,
+        shuffle=False,
+        num_workers=0,
+        seed=seed,
+        collate_fn=caption_collate,
     )
-    val_image_loader = DataLoader(val_image_ds, bs, shuffle=False, num_workers=0)
-    test_image_loader = DataLoader(test_image_ds, bs, shuffle=False, num_workers=0)
+    val_image_loader = make_loader(
+        val_image_ds, bs, shuffle=False, num_workers=0, seed=seed
+    )
+    test_image_loader = make_loader(
+        test_image_ds, bs, shuffle=False, num_workers=0, seed=seed
+    )
 
     class_names = get_class_names(train_data)
     references = {

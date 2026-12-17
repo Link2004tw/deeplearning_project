@@ -160,6 +160,23 @@ def test_colorization_model_preserves_input_resolution():
         assert prediction.shape[-2:] == (size, size)
 
 
+def test_colorization_model_accepts_configurable_scratch_widths():
+    model = build_colorization_model(
+        "scratch_cnn",
+        encoder_kwargs={
+            "feature_dim": 64,
+            "dropout": 0.0,
+            "stage_widths": [16, 32, 64, 64],
+            "blocks_per_stage": 1,
+        },
+        verbose=False,
+    )
+    assert model.encoder.stage_widths == (16, 32, 64, 64)
+    with torch.no_grad():
+        prediction = model(torch.rand(2, 1, 64, 64))
+    assert prediction.shape == (2, 2, 64, 64)
+
+
 def test_decoder_rejects_pooled_features():
     decoder = UnetDecoder(skip_channels=[8, 16, 32, 64], base_width=8)
     with pytest.raises(ValueError, match="4D stage feature maps"):

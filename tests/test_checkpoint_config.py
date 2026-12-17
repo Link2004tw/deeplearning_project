@@ -245,3 +245,49 @@ def test_a_trainer_without_the_full_config_still_saves_a_config(tmp_path):
         tmp_path / "caption" / "best.pt", map_location="cpu", weights_only=False
     )
     assert checkpoint["config"]["epochs"] == 1
+
+
+def test_classification_trainer_can_store_the_full_run_config(tmp_path):
+    """A configurable encoder must be recoverable from its checkpoint."""
+    import torch
+    from torch.utils.data import DataLoader, TensorDataset
+
+    from src.training.trainer import Trainer
+
+    images = torch.randn(8, 3, 16, 16)
+    labels = torch.tensor([0, 1, 0, 1, 0, 1, 0, 1])
+    loader = DataLoader(TensorDataset(images, labels), batch_size=4)
+    model = torch.nn.Sequential(
+        torch.nn.Flatten(), torch.nn.Linear(3 * 16 * 16, 2)
+    )
+    train_cfg = {
+        "epochs": 1,
+        "optimizer": "sgd",
+        "lr": 0.01,
+        "scheduler": "none",
+        "output_dir": str(tmp_path / "checkpoints"),
+    }
+    full_cfg = {
+        "run_name": "configurable",
+        "model": {"encoder": "scratch_cnn", "encoder_kwargs": {"feature_dim": 8}},
+        "data": {"image_size": 128},
+        "train": train_cfg,
+    }
+    trainer = Trainer(
+        model,
+        loader,
+        loader,
+        train_cfg,
+        full_config=full_cfg,
+        metadata={"architecture_summary": {"feature_dim": 8}},
+    )
+    trainer.fit()
+
+    checkpoint = torch.load(
+        tmp_path / "checkpoints" / "best.pt",
+        map_location="cpu",
+        weights_only=False,
+    )
+    assert checkpoint["config"]["model"]["encoder"] == "scratch_cnn"
+    assert checkpoint["config"]["data"]["image_size"] == 128
+    assert checkpoint["metadata"]["architecture_summary"]["feature_dim"] == 8
