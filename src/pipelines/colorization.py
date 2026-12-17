@@ -78,6 +78,7 @@ def train(
     """
     dev = _device(device)
     data_cfg = dict(cfg.get("data", {}) or {})
+    data_cfg.setdefault("seed", cfg.get("seed", 42))
     train_cfg = dict(cfg.get("train", {}) or {})
 
     # Honour the config's seed so two runs of the same config match.
@@ -210,6 +211,7 @@ def evaluate(
     state = torch.load(checkpoint, map_location=dev, weights_only=False)
     cfg = merge_checkpoint_config(cfg, state.get("config"))
     data_cfg = dict(cfg.get("data", {}) or {})
+    data_cfg.setdefault("seed", cfg.get("seed", 42))
     train_loader, val_loader, test_loader, meta = build_colorization_dataloaders(data_cfg)
     loaders = {"val": val_loader, "test": test_loader, "train": train_loader}
     if split not in loaders:
@@ -269,12 +271,16 @@ def predict(
 ) -> Dict[str, Any]:
     """Colorize a single image with a trained checkpoint."""
     dev = _device(device)
+    # The checkpoint stores the model/data config it was trained with (a
+    # tuning trial may change the decoder width or backbone); rebuild from it
+    # so predicting with a tuning-trial checkpoint works with the base YAML.
+    state = torch.load(checkpoint, map_location=dev, weights_only=False)
+    cfg = merge_checkpoint_config(cfg, state.get("config"))
     data_cfg = dict(cfg.get("data", {}) or {})
     image_size = int(data_cfg.get("image_size", 224))
 
     model = _model_from_config(cfg, verbose=False).to(dev)
-    state = torch.load(checkpoint, map_location=dev, weights_only=False)
-    model.load_state_dict(state["model_state_dict"])
+    load_state_dict(model, state, checkpoint)
     model.eval()
 
     image = Image.open(image_path).convert("RGB")

@@ -11,6 +11,8 @@ from torch.optim.lr_scheduler import CosineAnnealingLR, ReduceLROnPlateau, StepL
 from torch.utils.data import DataLoader
 from tqdm.auto import tqdm
 
+from src.training.scheduler_utils import restore_scheduler_progress
+
 
 class _LinearWarmupScheduler:
     """Linearly warm up each param group's lr from 0 to base_lr over N epochs.
@@ -192,6 +194,7 @@ class Trainer:
         self.best_metric = -math.inf if self.monitor_mode == "max" else math.inf
         self.best_epoch = 0
         self.last_metrics: Dict[str, float] = {}
+        self.history: Dict[str, List[float]] = {}
 
     def _build_optimizer(self) -> torch.optim.Optimizer:
         name = str(self.cfg.get("optimizer", "adam")).lower()
@@ -439,6 +442,9 @@ class Trainer:
 
     def _save_checkpoint(self, epoch: int, val_acc: float, is_best: bool = False):
         self.output_dir.mkdir(parents=True, exist_ok=True)
+        checkpoint_metadata = dict(self.metadata)
+        if self.history:
+            checkpoint_metadata["history"] = self.history
         payload = {
             "model_state_dict": self.model.state_dict(),
             "optimizer_state_dict": self.optimizer.state_dict(),
@@ -451,7 +457,7 @@ class Trainer:
             "best_epoch": self.best_epoch,
             "monitor": self.monitor,
             "config": self.full_config if self.full_config is not None else self.cfg,
-            "metadata": self.metadata,
+            "metadata": checkpoint_metadata,
         }
 
         torch.save(payload, self.output_dir / "last.pt")
@@ -485,7 +491,14 @@ class Trainer:
         model.eval()
         return checkpoint
 
-    def fit(self) -> Dict[str, List[float]]:
+    def fit(self, resume_from: Optional[str] = None) -> Dict[str, List[float]]:
+        """Train for ``epochs`` epochs; returns the history dict.
+
+        Args:
+            resume_from: optional path to a ``last.pt`` checkpoint. The model,
+                optimizer and scheduler progress are restored and training
+                continues with the next epoch instead of restarting.
+        """
         history: Dict[str, List[float]] = {
             "train_loss": [],
             "train_acc": [],
@@ -499,6 +512,37 @@ class Trainer:
             "val_weighted_f1": [],
             "lr": [],
         }
+        self.history = history
+        start_epoch = 1
+
+        if resume_from:
+            checkpoint_path = Path(resume_from)
+            if checkpoint_path.exists():
+                checkpoint = torch.load(
+                    checkpoint_path, map_location=self.device, weights_only=False
+                )
+                self.model.load_state_dict(checkpoint["model_state_dict"])
+                if checkpoint.get("optimizer_state_dict"):
+                    self.optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
+                if self.scheduler is not None and checkpoint.get("scheduler_state_dict"):
+                    restore_scheduler_progress(
+                        self.scheduler, checkpoint["scheduler_state_dict"]
+                    )
+                self.best_metric = checkpoint.get("best_metric", self.best_metric)
+                self.best_epoch = checkpoint.get("best_epoch", 0)
+                saved_history = (checkpoint.get("metadata") or {}).get("history")
+                if saved_history:
+                    for key, values in saved_history.items():
+                        if key in history:
+                            history[key] = list(values)
+                start_epoch = int(checkpoint.get("epoch", 0)) + 1
+                print(
+                    f"Resumed from {checkpoint_path} - continuing at epoch "
+                    f"{start_epoch}/{self.epochs} (best {self.monitor}="
+                    f"{self.best_metric:.4f} @ epoch {self.best_epoch})"
+                )
+            else:
+                print(f"Resume checkpoint not found ({checkpoint_path}), starting fresh.")
 
         epochs_without_improvement = 0
 
@@ -507,7 +551,7 @@ class Trainer:
             f"AMP={self.use_amp} | output={self.output_dir}"
         )
 
-        for epoch in range(1, self.epochs + 1):
+        for epoch in range(start_epoch, self.epochs + 1):
             # Warmup runs *before* the epoch so epoch 1 never trains at full LR.
             in_warmup = self._warmup_scheduler is not None and epoch <= self.warmup_epochs
             if in_warmup:

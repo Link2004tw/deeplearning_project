@@ -75,6 +75,7 @@ def train(
     """
     dev = _device(device)
     data_cfg = dict(cfg.get("data", {}) or {})
+    data_cfg.setdefault("seed", cfg.get("seed", 42))
     train_cfg = dict(cfg.get("train", {}) or {})
     # The decoding settings are a top-level section, but the trainer only
     # sees the train section - merge them in (ADR-0026).
@@ -269,6 +270,7 @@ def evaluate(
     state = torch.load(checkpoint, map_location=dev, weights_only=False)
     cfg = merge_checkpoint_config(cfg, state.get("config"))
     data_cfg = dict(cfg.get("data", {}) or {})
+    data_cfg.setdefault("seed", cfg.get("seed", 42))
 
     train_loader, val_loader, test_loader, meta = build_captioning_dataloaders(data_cfg)
     if split not in {"val", "test"}:
@@ -334,10 +336,13 @@ def predict(
     needs neither the dataset nor a matching config file.
     """
     dev = _device(device)
+    state = torch.load(checkpoint, map_location=dev, weights_only=False)
+    # The checkpoint owns the data/model config (image size, encoder, decoder);
+    # the command-line config only supplies the generation settings if the
+    # checkpoint did not store them.
+    cfg = merge_checkpoint_config(cfg, state.get("config"))
     data_cfg = dict(cfg.get("data", {}) or {})
     image_size = int(data_cfg.get("image_size", 224))
-
-    state = torch.load(checkpoint, map_location=dev, weights_only=False)
     metadata = state.get("metadata", {}) or {}
 
     from src.data.captions import Vocabulary

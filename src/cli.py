@@ -57,7 +57,7 @@ def _deep_merge(base: dict, override: dict) -> dict:
 
 
 def _train_phase(cfg, train_loader, val_loader, test_loader, meta, device,
-                 phase_idx, total_phases, prev_checkpoint):
+                 phase_idx, total_phases, prev_checkpoint, resume=False):
     """Run a single training phase; returns path to its best checkpoint."""
     phase_name = cfg.get("name", f"phase_{phase_idx + 1}")
     print(f"\n=== Phase {phase_idx + 1}/{total_phases}: {phase_name} ===")
@@ -73,7 +73,7 @@ def _train_phase(cfg, train_loader, val_loader, test_loader, meta, device,
             raise FileNotFoundError(
                 f"Checkpoint to initialize from was not found: {prev_checkpoint}"
             )
-        ckpt = torch.load(prev_path, map_location=device)
+        ckpt = torch.load(prev_path, map_location=device, weights_only=False)
         model.load_state_dict(ckpt["model_state_dict"])
         print(f"  loaded checkpoint: {prev_checkpoint}")
 
@@ -97,7 +97,17 @@ def _train_phase(cfg, train_loader, val_loader, test_loader, meta, device,
         metadata=metadata,
         full_config=cfg,
     )
-    history = trainer.fit()
+    if resume:
+        run_name = cfg.get("run_name", cfg["train"].get("run_name", "train"))
+        phase_out = Path(cfg["train"].get("output_dir", Path("outputs/checkpoints") / run_name))
+        history = trainer.fit(resume_from=str(phase_out / "last.pt"))
+    else:
+        history = trainer.fit()
+    # Close the MLflow run once every epoch/metric/artifact was logged; a
+    # tracker that is not finished stays the active run and would swallow (or
+    # block) the next phase / run.
+    if tracker:
+        tracker.finish()
 
     run_name = cfg.get("run_name", cfg["train"].get("run_name", "train"))
     output_dir = Path(
@@ -111,15 +121,20 @@ def _train_phase(cfg, train_loader, val_loader, test_loader, meta, device,
 
 def cmd_train(args):
     cfg = load_config(args.config)
+    _apply_overrides(cfg, args)
     seed_everything(cfg.get("seed", 42))
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = torch.device(args.device) if getattr(args, "device", None) else torch.device(
+        "cuda" if torch.cuda.is_available() else "cpu"
+    )
     encoder_name = cfg["model"].get("encoder") or cfg["model"].get("name", "unknown")
 
     print(f"Config: {args.config}")
     print(f"Device: {device}")
     print(f"Encoder: {encoder_name}")
 
-    train_loader, val_loader, test_loader, meta = build_dataloaders(cfg["data"])
+    data_cfg = dict(cfg["data"])
+    data_cfg.setdefault("seed", cfg.get("seed", 42))
+    train_loader, val_loader, test_loader, meta = build_dataloaders(data_cfg)
     num_classes = meta["num_classes"]
     class_names = meta["class_names"]
     print(
@@ -132,6 +147,7 @@ def cmd_train(args):
         cfg.get("init_checkpoint")
         or (cfg.get("train") or {}).get("init_checkpoint")
     )
+    resume = bool(getattr(args, "resume", False))
     # For multi-phase runs the first phase warm-starts from init_checkpoint,
     # then each phase warm-starts from the previous phase's best checkpoint.
     checkpoint_path = init_checkpoint if phases else None
@@ -141,24 +157,20 @@ def cmd_train(args):
             phase_cfg = _deep_merge(cfg, phase)
             checkpoint_path = _train_phase(
                 phase_cfg, train_loader, val_loader, test_loader, meta,
-                device, i, len(phases), checkpoint_path
+                device, i, len(phases), checkpoint_path, resume=resume
             )
     else:
         checkpoint_path = _train_phase(
             cfg, train_loader, val_loader, test_loader, meta,
-            device, 0, 1, init_checkpoint
+            device, 0, 1, init_checkpoint, resume=resume
         )
 
     # Final evaluation using the last checkpoint
     model = build_model(cfg, num_classes, device)
     if checkpoint_path and Path(checkpoint_path).exists():
-        ckpt = torch.load(checkpoint_path, map_location=device)
+        ckpt = torch.load(checkpoint_path, map_location=device, weights_only=False)
         model.load_state_dict(ckpt["model_state_dict"])
         print(f"Loaded final checkpoint: {checkpoint_path}")
-
-    tracker = get_tracker(cfg)
-    if tracker:
-        tracker.finish()
 
     results = evaluate_model(model, val_loader, device, class_names,
                              tta=bool(cfg.get("tta", False)))
@@ -177,10 +189,27 @@ def cmd_train(args):
     print(f"Validation confusion matrix: {out_dir / f'{run_name}_confusion.png'}")
 
 
+def _resolve_device(args) -> torch.device:
+    if getattr(args, "device", None):
+        return torch.device(args.device)
+    return torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+
+def _data_config_with_seed(cfg: dict) -> dict:
+    """The data section with the top-level config seed filled in.
+
+    ``build_dataloaders`` reads its split/loader seed from the data section;
+    the run configs keep it at the top level, so copy it down explicitly.
+    """
+    data_cfg = dict(cfg.get("data", {}) or {})
+    data_cfg.setdefault("seed", cfg.get("seed", 42))
+    return data_cfg
+
+
 def cmd_evaluate(args):
     cfg = load_config(args.config)
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    checkpoint = torch.load(args.checkpoint, map_location=device)
+    device = _resolve_device(args)
+    checkpoint = torch.load(args.checkpoint, map_location=device, weights_only=False)
     cfg = merge_checkpoint_config(cfg, checkpoint.get("config"))
     encoder_name = cfg["model"].get("encoder") or cfg["model"].get("name", "unknown")
 
@@ -189,22 +218,28 @@ def cmd_evaluate(args):
     print(f"Encoder: {encoder_name}")
     print(f"Checkpoint: {args.checkpoint}")
 
-    _, _, test_loader, meta = build_dataloaders(cfg["data"])
+    split = getattr(args, "split", "test") or "test"
+    if split not in {"val", "test"}:
+        raise ValueError("split must be one of: 'val', 'test'")
+    train_loader, val_loader, test_loader, meta = build_dataloaders(
+        _data_config_with_seed(cfg)
+    )
+    loader = val_loader if split == "val" else test_loader
     class_names = meta["class_names"]
     num_classes = meta["num_classes"]
     print(
-        f"Test batches: {len(test_loader)} | "
-        f"Test samples: {len(test_loader.dataset)} | Classes: {num_classes}"
+        f"{split.capitalize()} batches: {len(loader)} | "
+        f"{split.capitalize()} samples: {len(loader.dataset)} | Classes: {num_classes}"
     )
 
     model = build_model(cfg, num_classes, device)
     load_state_dict(model, checkpoint, args.checkpoint)
 
-    results = evaluate_model(model, test_loader, device, class_names,
+    results = evaluate_model(model, loader, device, class_names,
                              tta=bool(cfg.get("tta", False)))
     metrics = results["metrics"]
 
-    print("\n=== Test Set Evaluation ===")
+    print(f"\n=== {split.capitalize()} Set Evaluation ===")
     for k, v in metrics.items():
         if v is not None:
             print(f"  {k}: {v:.4f}")
@@ -222,25 +257,25 @@ def cmd_evaluate(args):
     out_dir.mkdir(parents=True, exist_ok=True)
     plot_confusion_matrix(
         results["y_true"], results["y_pred"], class_names,
-        save_path=str(out_dir / "test_confusion.png")
+        save_path=str(out_dir / f"{split}_confusion.png")
     )
-    print(f"Test confusion matrix: {out_dir / 'test_confusion.png'}")
+    print(f"{split.capitalize()} confusion matrix: {out_dir / f'{split}_confusion.png'}")
 
     if args.gradcam:
         target_layer = model.encoder.cam_target_layer()
         generate_gradcam_grid(
-            model, test_loader, device, class_names, target_layer,
+            model, loader, device, class_names, target_layer,
             save_path=str(out_dir / "gradcam_grid.png")
         )
         print(f"Grad-CAM grid saved to {out_dir / 'gradcam_grid.png'}")
 
 def cmd_predict(args):
     cfg = load_config(args.config)
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    checkpoint = torch.load(args.checkpoint, map_location=device)
+    device = _resolve_device(args)
+    checkpoint = torch.load(args.checkpoint, map_location=device, weights_only=False)
     cfg = merge_checkpoint_config(cfg, checkpoint.get("config"))
 
-    _, _, _, meta = build_dataloaders(cfg["data"])
+    _, _, _, meta = build_dataloaders(_data_config_with_seed(cfg))
     class_names = meta["class_names"]
     num_classes = meta["num_classes"]
 
@@ -315,9 +350,10 @@ def cmd_tune(args):
     cfg = load_config(args.config)
     base_cfg = _tuning_base_config(cfg)
     seed_everything(base_cfg.get("seed", 42))
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = _resolve_device(args)
 
-    train_loader, val_loader, _, meta = build_dataloaders(base_cfg["data"])
+    data_cfg = _data_config_with_seed(base_cfg)
+    base_train_loader, base_val_loader, _, meta = build_dataloaders(data_cfg)
     num_classes = meta["num_classes"]
 
     search_space = _load_search_space(args.config)
@@ -341,7 +377,15 @@ def cmd_tune(args):
         # different random streams.
         seed = int(trial_cfg.get("seed", base_cfg.get("seed", 42)))
         seed_everything(seed)
-        reset_loader_seed(train_loader, seed)
+        # Rebuild the loaders when the search space touches the data section:
+        # the batch size is a DataLoader property, so changing only the config
+        # dict would silently keep the base loader's batch size.
+        trial_data = _data_config_with_seed(trial_cfg)
+        if trial_data != data_cfg:
+            train_loader, val_loader, _, _ = build_dataloaders(trial_data)
+        else:
+            train_loader, val_loader = base_train_loader, base_val_loader
+            reset_loader_seed(train_loader, seed)
         model = build_model(trial_cfg, num_classes, device)
         trainer = Trainer(
             model,
@@ -392,7 +436,7 @@ def cmd_tune_colorization(args):
     base_cfg = _tuning_base_config(cfg)
     search_space = _load_search_space(args.config)
     tracker = get_tracker(base_cfg, task="colorization")
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = _resolve_device(args)
 
     def build_and_train(trial_cfg, trial_id=0):
         trial_cfg = copy.deepcopy(trial_cfg)
@@ -453,7 +497,7 @@ def cmd_tune_captioning(args):
     base_cfg = _tuning_base_config(cfg)
     search_space = _load_search_space(args.config)
     tracker = get_tracker(base_cfg, task="captioning")
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = _resolve_device(args)
 
     def build_and_train(trial_cfg, trial_id=0):
         trial_cfg = copy.deepcopy(trial_cfg)
@@ -635,11 +679,18 @@ def _apply_overrides(cfg: dict, args) -> None:
     data_cfg = cfg.setdefault("data", {})
     if getattr(args, "epochs", None):
         train_cfg["epochs"] = int(args.epochs)
+        # Multi-phase runs inherit the override too; otherwise the phase's own
+        # epoch count would win in _deep_merge and --epochs would do nothing.
+        for phase in cfg.get("phases") or []:
+            if isinstance(phase, dict):
+                phase.setdefault("train", {})["epochs"] = int(args.epochs)
     if getattr(args, "subset", None):
         data_cfg["subset"] = int(args.subset)
     if getattr(args, "run_name", None):
         train_cfg["run_name"] = args.run_name
         cfg["run_name"] = args.run_name
+        if "tracking" in cfg:
+            cfg.setdefault("tracking", {})["run_name"] = args.run_name
         # A new run name means a new output directory, otherwise the run would
         # overwrite the checkpoints of the config's original run.
         train_cfg["output_dir"] = Path("outputs/checkpoints") / args.run_name
