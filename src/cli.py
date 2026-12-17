@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 
 from src.data import build_dataloaders
+from src.data.dataloader import reset_loader_seed
 from src.models import build_encoder, ImageClassifier
 from src.training import Trainer
 from src.training.tracking import MLflowTracker
@@ -19,6 +20,8 @@ from src.visualization import (
 from src.visualization.gradcam import GradCAM
 from src.visualization.gradcam_report import generate_gradcam_grid, compare_models_gradcam
 from src.tuning import SearchSpace, GridSearcher, RandomSearcher, compare_searchers
+from src.utils.checkpoint_config import load_state_dict, merge_checkpoint_config
+from src.utils.seed import seed_everything
 
 
 
@@ -81,7 +84,19 @@ def _train_phase(cfg, train_loader, val_loader, test_loader, meta, device,
         if run_id:
             print(f"MLflow run_id: {run_id}")
 
-    trainer = Trainer(model, train_loader, val_loader, cfg["train"], tracker)
+    metadata = {}
+    architecture_summary = getattr(model.encoder, "architecture_summary", None)
+    if callable(architecture_summary):
+        metadata["architecture_summary"] = architecture_summary()
+    trainer = Trainer(
+        model,
+        train_loader,
+        val_loader,
+        cfg["train"],
+        tracker,
+        metadata=metadata,
+        full_config=cfg,
+    )
     history = trainer.fit()
 
     run_name = cfg.get("run_name", cfg["train"].get("run_name", "train"))
@@ -96,6 +111,7 @@ def _train_phase(cfg, train_loader, val_loader, test_loader, meta, device,
 
 def cmd_train(args):
     cfg = load_config(args.config)
+    seed_everything(cfg.get("seed", 42))
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     encoder_name = cfg["model"].get("encoder") or cfg["model"].get("name", "unknown")
 
@@ -164,6 +180,8 @@ def cmd_train(args):
 def cmd_evaluate(args):
     cfg = load_config(args.config)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    checkpoint = torch.load(args.checkpoint, map_location=device)
+    cfg = merge_checkpoint_config(cfg, checkpoint.get("config"))
     encoder_name = cfg["model"].get("encoder") or cfg["model"].get("name", "unknown")
 
     print(f"Config: {args.config}")
@@ -180,8 +198,7 @@ def cmd_evaluate(args):
     )
 
     model = build_model(cfg, num_classes, device)
-    checkpoint = torch.load(args.checkpoint, map_location=device)
-    model.load_state_dict(checkpoint["model_state_dict"])
+    load_state_dict(model, checkpoint, args.checkpoint)
 
     results = evaluate_model(model, test_loader, device, class_names,
                              tta=bool(cfg.get("tta", False)))
@@ -220,14 +237,15 @@ def cmd_evaluate(args):
 def cmd_predict(args):
     cfg = load_config(args.config)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    checkpoint = torch.load(args.checkpoint, map_location=device)
+    cfg = merge_checkpoint_config(cfg, checkpoint.get("config"))
 
     _, _, _, meta = build_dataloaders(cfg["data"])
     class_names = meta["class_names"]
     num_classes = meta["num_classes"]
 
     model = build_model(cfg, num_classes, device)
-    checkpoint = torch.load(args.checkpoint, map_location=device)
-    model.load_state_dict(checkpoint["model_state_dict"])
+    load_state_dict(model, checkpoint, args.checkpoint)
 
     # Load and preprocess image — same pipeline the model was evaluated with.
     from PIL import Image
@@ -295,9 +313,9 @@ def _tuning_base_config(tuning_cfg: dict) -> dict:
 def cmd_tune(args):
     """Hyperparameter tuning for classification."""
     cfg = load_config(args.config)
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-
     base_cfg = _tuning_base_config(cfg)
+    seed_everything(base_cfg.get("seed", 42))
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     train_loader, val_loader, _, meta = build_dataloaders(base_cfg["data"])
     num_classes = meta["num_classes"]
@@ -318,8 +336,21 @@ def cmd_tune(args):
             Path("outputs/checkpoints") / trial_cfg["run_name"]
         )
         trial_cfg.setdefault("tracking", {})["run_name"] = trial_cfg["run_name"]
+        # Every trial starts from the same documented RNG state and the same
+        # training order, so the search compares hyper-parameters rather than
+        # different random streams.
+        seed = int(trial_cfg.get("seed", base_cfg.get("seed", 42)))
+        seed_everything(seed)
+        reset_loader_seed(train_loader, seed)
         model = build_model(trial_cfg, num_classes, device)
-        trainer = Trainer(model, train_loader, val_loader, trial_cfg["train"], tracker)
+        trainer = Trainer(
+            model,
+            train_loader,
+            val_loader,
+            trial_cfg["train"],
+            tracker,
+            full_config=trial_cfg,
+        )
         history = trainer.fit()
         return {
             "val_acc": history["val_acc"][-1],

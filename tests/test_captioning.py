@@ -79,6 +79,18 @@ def test_pair_dataset_expands_every_caption():
     assert tokens[-1].item() == vocab.stoi[EOS]
 
 
+def test_pair_dataset_truncation_keeps_the_eos_token():
+    dataset = _FakeDataset(["one two three four five\n"])
+    vocab = Vocabulary(min_freq=1)
+    vocab.build(["one", "two", "three", "four", "five"])
+    embeddings = torch.randn(1, 8)
+    pairs = CaptionPairDataset(embeddings, [0], dataset, vocab, max_len=3)
+
+    _, tokens = pairs[0]
+    assert tokens.shape == (3,)
+    assert tokens[-1].item() == vocab.stoi[EOS]
+
+
 def test_image_dataset_yields_one_sample_per_image():
     embeddings = torch.randn(3, 8)
     dataset = CaptionImageDataset(embeddings, [10, 11, 12])
@@ -492,8 +504,8 @@ def test_caption_trainer_falls_back_to_the_monitor_without_generation_metrics(tm
     assert checkpoint["val_loss"] == pytest.approx(min(history["val_loss"]), rel=1e-6)
 
 
-def test_length_diagnostics_expose_the_brevity_penalty():
-    """Short captions must be visible in the reported diagnostics."""
+def test_length_diagnostics_expose_the_brevity_penalty_and_collapse():
+    """Short or repeated captions must be visible in the reported diagnostics."""
     from src.evaluation.captioning import length_diagnostics
 
     references = [["a bird with a long red tail"]] * 2
@@ -501,9 +513,20 @@ def test_length_diagnostics_expose_the_brevity_penalty():
     assert diagnostics["mean_generated_length"] == pytest.approx(2.0)
     assert diagnostics["mean_reference_length"] == pytest.approx(7.0)
     assert diagnostics["brevity_penalty"] < 1.0
+    assert diagnostics["unique_caption_ratio"] == pytest.approx(0.5)
+    assert diagnostics["empty_caption_ratio"] == pytest.approx(0.0)
 
-    long_enough = length_diagnostics(references, ["a bird with a long red tail"] * 2)
+    long_enough = length_diagnostics(
+        references,
+        ["a bird with a long red tail", "another long caption with more words today"],
+    )
     assert long_enough["brevity_penalty"] == pytest.approx(1.0)
+    assert long_enough["unique_caption_ratio"] == pytest.approx(1.0)
+
+    repeated = length_diagnostics(references, ["a bird"] * 10)
+    assert repeated["unique_caption_ratio"] == pytest.approx(0.1)
+    empty = length_diagnostics(references, ["", "a bird"])
+    assert empty["empty_caption_ratio"] == pytest.approx(0.5)
 
 
 def test_caption_trainer_resumes_from_checkpoint(tmp_path):

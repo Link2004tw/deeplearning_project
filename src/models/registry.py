@@ -41,18 +41,29 @@ def _build_scratch_cnn(
     in_channels: int = 3,
     dropout: float = 0.3,
     pretrained: bool = False,
+    stage_widths=None,
+    blocks_per_stage=2,
+    kernel_size: int = 3,
+    activation: str = "relu",
+    batch_norm: bool = True,
 ) -> BaseEncoder:
-    """Build the scratch CNN.
+    """Build the configurable residual scratch CNN.
 
     ``pretrained`` is accepted and ignored: the scratch encoder has no
     pretrained weights, but a config that sets ``pretrained: false`` for every
     encoder (which is what the captioning config does) must not crash on it.
+    The architecture arguments default to the published ResNet-8-style model.
     """
     from .scratch_cnn import ScratchCNN
     return ScratchCNN(
         feature_dim=feature_dim,
         in_channels=in_channels,
         dropout=dropout,
+        stage_widths=stage_widths,
+        blocks_per_stage=blocks_per_stage,
+        kernel_size=kernel_size,
+        activation=activation,
+        batch_norm=batch_norm,
     )
 
 
