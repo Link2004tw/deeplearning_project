@@ -35,6 +35,20 @@ python -m src.cli train --config configs/cls_resnet50_finetune.yaml
 
 Windows note: all configs use `num_workers: 0` to avoid worker-spawn memory errors. ResNet50 configs use `batch_size: 4` + `gradient_accumulation_steps: 4` (effective batch 16), `image_size: 224`, and `amp: true` — tuned for a 6 GB GPU. Checkpoints are written to `outputs/checkpoints/<run_name>/best.pt` and `last.pt`.
 
+**Reproducibility and configurable ScratchCNN.** All task loaders are built
+through `src/data/dataloader.py`, which seeds the shuffle sampler and Python/NumPy
+worker RNGs from the config `seed`. Classification training seeds before model
+creation and resets both the global seed and loader stream for every tuning
+trial. The residual `scratch_cnn` encoder is configurable through
+`model.encoder_kwargs` (`stage_widths`, `blocks_per_stage`, `kernel_size`,
+`activation`, `batch_norm`); the defaults in `configs/cls_scratch.yaml` match
+the published checkpoint layout, while `configs/cls_scratch_wide.yaml` is a
+ready-to-run wider example. Classification checkpoints store the full run
+config, and evaluate/predict merge it back so architectural variants rebuild
+correctly. EDA now reports exact and perceptual near-duplicate pairs (requires
+`imagehash`) and caption diagnostics include `unique_caption_ratio` and
+`empty_caption_ratio`.
+
 **Important:** Do not set `freeze_bn: true` for ResNet50 — keeping BatchNorm statistics frozen while the backbone trains collapses activations to 0 (loss pins at `ln(200)`). BN must stay in train mode. This is already handled correctly in all `cls_resnet50*.yaml` configs.
 
 ## Evaluation

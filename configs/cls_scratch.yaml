@@ -25,6 +25,13 @@ model:
   encoder_kwargs:
     feature_dim: 512
     dropout: 0.4
+    # Defaults reproduce the published ResNet-8-style model and keep old
+    # checkpoints loadable. Change these values for architecture experiments.
+    stage_widths: [64, 128, 256, 512]
+    blocks_per_stage: 2
+    kernel_size: 3
+    activation: relu
+    batch_norm: true
 
 train:
   run_name: scratch_cnn
