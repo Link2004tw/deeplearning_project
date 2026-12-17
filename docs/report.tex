@@ -212,7 +212,7 @@ The EDA (\texttt{src/data/eda.py}; machine-readable summary in
 
 \section{Preprocessing}
 \begin{itemize}
-    \item \textbf{Colorization:} RGB $\to$ CIE Lab (scikit-image). $L \in [0,100]$ normalized to $[-1,1]$; $ab \in [-128,127]$ normalized to $[-1,1]$. Input: $L$ channel only ($1 \times H \times W$). Target: $ab$ channels ($2 \times H \times W$).
+    \item \textbf{Colorization:} RGB $\to$ CIE Lab (scikit-image). $L = L^*/100 \in [0,1]$; $ab = ab^*/110 \approx [-1,1]$. Input: $L$ channel only ($1 \times H \times W$). Target: $ab$ channels ($2 \times H \times W$).
     \item \textbf{Captioning:} Lowercase, word-tokenize, add $\langle$sos$\rangle$ / $\langle$eos$\rangle$ / $\langle$pad$\rangle$ tokens. Vocabulary built from \textbf{training captions only} (min\_freq=3) $\to$ 1,568 tokens.
 \end{itemize}
 
@@ -318,9 +318,9 @@ python -m src.cli tune --config configs/tuning_random.yaml
 Every trial gets its own tracked run and checkpoint directory; the trial
 CSVs and comparison plots land in \texttt{outputs/tuning/classification/}.
 
-\input{outputs/tables/classification_tuning_summary.tex}
+\IfFileExists{outputs/tables/classification_tuning_summary.tex}{\input{outputs/tables/classification_tuning_summary.tex}}{\textit{Classification tuning summary table missing: rerun \texttt{python -m src.cli tune} and rebuild the tables.}}
 
-\input{outputs/tables/classification_tuning.tex}
+\IfFileExists{outputs/tables/classification_tuning.tex}{\input{outputs/tables/classification_tuning.tex}}{\textit{Classification per-trial tuning table missing: rerun the tuning searches and rebuild the tables.}}
 
 % TODO(team): add 2--4 sentences after the tuning runs: did grid or random
 % find the better validation accuracy, which hyperparameter mattered, how
@@ -699,12 +699,71 @@ Colorization test PSNR unchanged at 23.1605 dB (round-1 winner retained).
 \label{ch:failures}
 
 \section{More Data Made the Model Worse (BatchNorm Drift)}
+The Day-0 spike exposed a counter-intuitive failure: a 1-epoch ResNet-50
+colorization run scored 19.54\,dB PSNR on 64 images but only 11.27\,dB on 512
+images. BatchNorm updates its running mean/variance whenever a module is in
+train mode, even when every parameter has \texttt{requires\_grad=False}; the
+frozen ImageNet backbone therefore overwrote its pretrained RGB statistics
+with statistics of the single-lightness input. The drifted feature scale was
+then amplified by the untrained decoder into a visible colour cast. Keeping
+normalization layers without trainable parameters in eval mode
+(\texttt{set\_frozen\_norms\_eval}) restores the pretrained statistics while
+still letting trainable layers (\texttt{layer4}) update theirs
+(ADR-0024).
+
 \section{The First Epoch Trained at Learning Rate 0 (Warmup Order)}
+Both M2 trainers originally stepped the linear warmup \emph{after} the epoch
+it applied to. The first epoch therefore ran at learning rate 0, updating
+only normalization statistics and never training the decoder. Stepping the
+warmup scheduler before each epoch --- the corrected M1 semantics --- makes
+epoch 1 train at $\mathrm{base\_lr}/\mathrm{warmup\_epochs}$. Together with
+the BatchNorm fix, the 512-image run improved from 11.27\,dB to 22.04\,dB
+(ADR-0024).
+
 \section{A Resumed Run Inherited the Schedule of the Checkpoint}
+Resuming originally restored the full scheduler state from \texttt{last.pt},
+including the schedule \emph{shape} (\texttt{T\_max} for cosine). Resuming a
+30-epoch run from a 1-epoch checkpoint restored \texttt{T\_max=1}, making the
+learning rate oscillate between the base value and \texttt{min\_lr} every
+epoch (measured: $3\times10^{-4} \to 1\times10^{-5} \to 3\times10^{-4} \to
+\dots$). \texttt{restore\_scheduler\_progress()} now restores only the
+schedule's progress (step counter, best value, last learning rates) and
+leaves its shape under the control of the current run configuration
+(ADR-0024).
+
 \section{Two CUDA Processes on One GPU Are 8$\times$ Slower}
+Running two experiment jobs concurrently on the single RTX 3060 Laptop GPU
+(5.69\,GB) did not shorten the matrix: the two processes contended for the
+same device and each step became roughly $8\times$ slower than when running
+alone. The experiment matrix was therefore run one job at a time from that
+point on (see the measured timings in \texttt{docs/phase2-spike.md}).
+
 \section{Other Defects Found by the End-to-End Smoke Test}
+The end-to-end smoke test caught two bugs before the long runs. First, the
+captioning collate function could not stack variable-length captions into a
+batch; it was replaced by a padding collate that pads each batch to its
+longest sequence. Second, the caption-sample figure expected an image the
+captioning pipeline does not load (it operates on cached embeddings); the
+image panel was made optional so the figure renders from captions alone.
+
 \section{A Full tmpfs Slowed the Experiment Matrix Down by 15$\times$}
+One colorization tuning trial took 6.2 hours instead of the usual median of
+about 36 minutes --- roughly $10$--$15\times$ slower --- because the
+environment's \texttt{tmpfs} filled up during the run. The trial's timing is
+kept in the tuning table as measured rather than hidden, and after the
+filesystem was cleaned subsequent trials returned to the normal cost.
+
 \section{The Trivial Captioning Baseline Beats the Cross-Entropy-Selected Model}
+The initial captioning checkpoint was selected by the lowest validation
+cross-entropy (ADR-0019). On the validation split that model's greedy output
+had BLEU-4 0.4801, below the trivial ``most frequent training caption''
+baseline (0.5654), even though the same run contained an earlier epoch with
+BLEU-4 0.6044: cross-entropy kept improving smoothly while BLEU-4 moved by
+$\pm 0.12$ from epoch to epoch. Two fixes followed. Checkpoint selection now
+uses the reported metric, validation BLEU-4 (ADR-0025), and decoding uses
+beam search (beam 5), which raised the identical checkpoint from BLEU-4
+0.4801 to 0.5638 and ROUGE-L from 0.5877 to 0.7120 (ADR-0026). The baseline is
+still reported alongside every final captioning comparison.
 \section{Limitations}
 \begin{itemize}
     \item \textbf{Captioning is attention-free in round-1.} The decoder sees a single pooled vector. Attention over feature maps is the obvious upgrade (implemented in improvement round).

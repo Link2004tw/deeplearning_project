@@ -59,9 +59,11 @@ def arrow(ax, p1, p2, ls="-", color=EDGE, lw=1.5, rad=0.0):
 
 
 def _canvas(width, height):
+    # Boxes and notes are laid out on a 0-100 grid on both axes; ``figsize``
+    # sets the aspect ratio of the final image.
     fig, ax = plt.subplots(figsize=(width, height))
     ax.set_xlim(0, 100)
-    ax.set_ylim(0, 100 * height / width)
+    ax.set_ylim(0, 100)
     ax.axis("off")
     return fig, ax
 
@@ -95,7 +97,7 @@ def colorization_architecture() -> Path:
     # training / loss note
     ax.text(70.0, 85, "Training target: ground-truth $ab$",
             ha="center", va="center", fontsize=8.5, color=NOTE)
-    ax.text(70.0, 76, "loss: class-rebalanced L1 on $ab$ (shared with $L$ channel)",
+    ax.text(70.0, 76, "loss: class-rebalanced L1 on $ab$",
             ha="center", va="center", fontsize=8, color=NOTE)
     ax.text(70.0, 67, "evaluation: PSNR / SSIM / L1, compared against the grayscale input",
             ha="center", va="center", fontsize=8, color=NOTE)
