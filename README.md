@@ -2,7 +2,7 @@
 
 Course project for CSE 485 / 488 Deep Learning.
 
-**Status:** Milestone 1 classification baseline complete. Handoff results and lightweight model weights are in [`handoff/`](handoff/README.md).
+**Status:** all three tasks complete — classification (M1), colorization and captioning (M2). The report is the LaTeX document [`docs/report.tex`](docs/report.tex) (built to `docs/report.pdf`); Milestone 1 handoff results and lightweight weights are in [`handoff/`](handoff/README.md).
 
 ## Setup
 
@@ -231,8 +231,7 @@ bash scripts/run_final_evaluation.sh \
     --colorization outputs/checkpoints/<new colorization winner>/best.pt \
     --captioning   outputs/checkpoints/<new captioning winner>/best.pt
 
-PYTHONPATH=. .venv/bin/python scripts/build_report_tables.py
-PYTHONPATH=. .venv/bin/python scripts/export_report_pdf.py
+PYTHONPATH=. .venv/bin/python scripts/build_report_latex.py
 ```
 
 The second test evaluation is **disclosed** in the report (§10.1): the
@@ -254,8 +253,8 @@ number carries a small selection bias. Both numbers are reported.
 <!-- /table -->
 
 *(The table above is generated from the run artifacts by
-`scripts/build_report_tables.py`, like the tables in
-[`docs/report.md`](docs/report.md); every row is reproduced by the commands in
+`scripts/build_report_tables.py`, like the tables in the LaTeX report
+[`docs/report.tex`](docs/report.tex); every row is reproduced by the commands in
 this file.)*
 
 **The final models** (selected on the validation split only, then evaluated on
@@ -277,7 +276,8 @@ winner and the simplest model is smaller than the fluctuation inside a single
 run, for the captioning the decoder width is a real effect.
 
 The full report — including the literature comparison, the failure analysis
-and the final model selection — is in [`docs/report.md`](docs/report.md).
+and the final model selection — is [`docs/report.pdf`](docs/report.pdf)
+(source: [`docs/report.tex`](docs/report.tex)).
 
 ---
 
@@ -370,7 +370,8 @@ PYTHONPATH=. .venv/bin/python scripts/selection_noise.py
 # Grad-CAM figures of the two Milestone 1 encoders
 PYTHONPATH=. .venv/bin/python scripts/make_gradcam_report.py
 
-# the report PDF (needs `markdown` and `weasyprint`; not project dependencies)
+# (legacy) export the markdown twin docs/report.md to PDF; the submitted report
+# is the LaTeX one built by scripts/build_report_latex.py above
 PYTHONPATH=. .venv/bin/python scripts/export_report_pdf.py
 
 # the folder that goes to Google Drive (every model, slimmed down)
