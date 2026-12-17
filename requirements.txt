@@ -14,3 +14,4 @@ pytest>=7.4
 opencv-python>=4.8.0
 datasets>=2.14
 nltk>=3.8
+imagehash>=4.3
