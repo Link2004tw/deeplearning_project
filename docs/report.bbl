@@ -1,0 +1,12 @@
+\begin{thebibliography}{1}
+
+\bibitem{wah2011caltech}
+C.~Wah, S.~Branson, P.~Welinder, P.~Perona, and S.~Belongie, ``The caltech-ucsd
+  birds-200-2011 dataset,'' tech. rep., Caltech, 2011.
+
+\bibitem{chen2017show}
+T.~Chen {\em et~al.}, ``Show, adapt and tell: Adversarial training of
+  cross-domain image captioner,'' in {\em AAAI Conference on Artificial
+  Intelligence}, 2017.
+
+\end{thebibliography}

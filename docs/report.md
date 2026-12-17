@@ -748,38 +748,52 @@ marked; the tuning trials are the grid and the random search of section 5):
 | Rank | Candidate | Source | PSNR |
 |---:|---|---|---:|
 | 1 | tuning/random: train.backbone_lr_mult=0.3, train.lr=0.0005769520250036253 **← selected** | random | 23.3355 |
-| 2 | tuning/random: train.backbone_lr_mult=0.1, train.lr=0.0004981590552238295 | random | 23.2475 |
-| 3 | Scratch CNN | backbone | 23.2279 |
-| 4 | tuning/random: train.backbone_lr_mult=0.1, train.lr=0.0009454147019347428 | random | 23.2029 |
-| 5 | tuning/random: train.backbone_lr_mult=0.1, train.lr=0.0007221009559127132 | random | 23.2002 |
-| 6 | tuning/grid: train.backbone_lr_mult=0.1, train.lr=0.0001 | grid | 23.1964 |
-| 7 | tuning/grid: train.backbone_lr_mult=0.1, train.lr=0.001 | grid | 23.1363 |
-| 8 | tuning/random: train.backbone_lr_mult=0.3, train.lr=0.00013431163400862877 | random | 23.1172 |
-| 9 | tuning/random: train.backbone_lr_mult=0.3, train.lr=0.0005942320181394982 | random | 23.0959 |
-| 10 | tuning/grid: train.backbone_lr_mult=0.3, train.lr=0.0001 | grid | 23.0932 |
-| 11 | tuning/grid: train.backbone_lr_mult=0.3, train.lr=0.001 | grid | 23.0627 |
-| 12 | tuning/grid: train.backbone_lr_mult=0.3, train.lr=0.0003 | grid | 23.0290 |
-| 13 | ResNet50 (M1 checkpoint) | backbone | 22.9425 |
-| 14 | tuning/grid: train.backbone_lr_mult=0.1, train.lr=0.0003 | grid | 22.9347 |
+| 2 | improvement/variants: train.lr=0.0003 | improvement:variants | 23.2969 |
+| 3 | improvement/variants: train.lr=0.000577 | improvement:variants | 23.2914 |
+| 4 | tuning/random: train.backbone_lr_mult=0.1, train.lr=0.0004981590552238295 | random | 23.2475 |
+| 5 | Scratch CNN | backbone | 23.2279 |
+| 6 | tuning/random: train.backbone_lr_mult=0.1, train.lr=0.0009454147019347428 | random | 23.2029 |
+| 7 | tuning/random: train.backbone_lr_mult=0.1, train.lr=0.0007221009559127132 | random | 23.2002 |
+| 8 | tuning/grid: train.backbone_lr_mult=0.1, train.lr=0.0001 | grid | 23.1964 |
+| 9 | tuning/grid: train.backbone_lr_mult=0.1, train.lr=0.001 | grid | 23.1363 |
+| 10 | tuning/random: train.backbone_lr_mult=0.3, train.lr=0.00013431163400862877 | random | 23.1172 |
+| 11 | tuning/random: train.backbone_lr_mult=0.3, train.lr=0.0005942320181394982 | random | 23.0959 |
+| 12 | tuning/grid: train.backbone_lr_mult=0.3, train.lr=0.0001 | grid | 23.0932 |
+| 13 | tuning/grid: train.backbone_lr_mult=0.3, train.lr=0.001 | grid | 23.0627 |
+| 14 | improvement/scratch-search: model.decoder_kwargs.base_width=96, train.lr=0.0008 | improvement:scratch-search | 23.0575 |
+| 15 | tuning/grid: train.backbone_lr_mult=0.3, train.lr=0.0003 | grid | 23.0290 |
+| 16 | improvement/scratch-search: model.decoder_kwargs.base_width=64, train.lr=0.0008 | improvement:scratch-search | 22.9919 |
+| 17 | improvement/scratch-search: model.decoder_kwargs.base_width=64, train.lr=0.0005 | improvement:scratch-search | 22.9465 |
+| 18 | ResNet50 (M1 checkpoint) | backbone | 22.9425 |
+| 19 | tuning/grid: train.backbone_lr_mult=0.1, train.lr=0.0003 | grid | 22.9347 |
+| 20 | improvement/scratch-search: model.decoder_kwargs.base_width=96, train.lr=0.0005 | improvement:scratch-search | 22.4462 |
 
 **captioning** — selection metric: `bleu4` (validation)
 
 | Rank | Candidate | Source | BLEU4 |
 |---:|---|---|---:|
-| 1 | tuning/grid: model.decoder_kwargs.hidden_dim=512, train.lr=0.0003 **← selected** | grid | 0.6339 |
-| 2 | tuning/random: model.decoder_kwargs.hidden_dim=512, train.lr=0.00040293490202588647 | random | 0.6279 |
-| 3 | ResNet50 encoder (M1 checkpoint) | backbone | 0.6239 |
-| 4 | tuning/grid: model.decoder_kwargs.hidden_dim=512, train.lr=0.001 | grid | 0.6239 |
-| 5 | tuning/random: model.decoder_kwargs.hidden_dim=512, train.lr=0.0017308560750108767 | random | 0.6090 |
-| 6 | tuning/grid: model.decoder_kwargs.hidden_dim=512, train.lr=0.003 | grid | 0.6014 |
-| 7 | tuning/random: model.decoder_kwargs.hidden_dim=512, train.lr=0.0017826960544184954 | random | 0.5948 |
-| 8 | Scratch CNN encoder | backbone | 0.5947 |
-| 9 | tuning/grid: model.decoder_kwargs.hidden_dim=256, train.lr=0.001 | grid | 0.5717 |
-| 10 | tuning/random: model.decoder_kwargs.hidden_dim=256, train.lr=0.0028362441058042294 | random | 0.5715 |
-| 11 | tuning/random: model.decoder_kwargs.hidden_dim=256, train.lr=0.00216630286773814 | random | 0.5698 |
-| 12 | tuning/grid: model.decoder_kwargs.hidden_dim=256, train.lr=0.0003 | grid | 0.5582 |
-| 13 | tuning/random: model.decoder_kwargs.hidden_dim=256, train.lr=0.001494477165671489 | random | 0.5570 |
-| 14 | tuning/grid: model.decoder_kwargs.hidden_dim=256, train.lr=0.003 | grid | 0.5476 |
+| 1 | improvement/attention: model.decoder_kwargs.hidden_dim=512, train.lr=0.001 **← selected** | improvement:attention | 0.6432 |
+| 2 | improvement/label-smoothing: train.label_smoothing=0.1, train.lr=0.0003 | improvement:label-smoothing | 0.6374 |
+| 3 | tuning/grid: model.decoder_kwargs.hidden_dim=512, train.lr=0.0003 | grid | 0.6339 |
+| 4 | tuning/random: model.decoder_kwargs.hidden_dim=512, train.lr=0.00040293490202588647 | random | 0.6279 |
+| 5 | ResNet50 encoder (M1 checkpoint) | backbone | 0.6239 |
+| 6 | tuning/grid: model.decoder_kwargs.hidden_dim=512, train.lr=0.001 | grid | 0.6239 |
+| 7 | improvement/label-smoothing: train.label_smoothing=0.2, train.lr=0.0003 | improvement:label-smoothing | 0.6176 |
+| 8 | improvement/label-smoothing: train.label_smoothing=0.1, train.lr=0.001 | improvement:label-smoothing | 0.6141 |
+| 9 | improvement/attention: model.decoder_kwargs.hidden_dim=1024, train.lr=0.001 | improvement:attention | 0.6097 |
+| 10 | tuning/random: model.decoder_kwargs.hidden_dim=512, train.lr=0.0017308560750108767 | random | 0.6090 |
+| 11 | improvement/attention: model.decoder_kwargs.hidden_dim=512, train.lr=0.0003 | improvement:attention | 0.6063 |
+| 12 | tuning/grid: model.decoder_kwargs.hidden_dim=512, train.lr=0.003 | grid | 0.6014 |
+| 13 | improvement/label-smoothing: train.label_smoothing=0.2, train.lr=0.001 | improvement:label-smoothing | 0.5980 |
+| 14 | tuning/random: model.decoder_kwargs.hidden_dim=512, train.lr=0.0017826960544184954 | random | 0.5948 |
+| 15 | Scratch CNN encoder | backbone | 0.5947 |
+| 16 | improvement/attention: model.decoder_kwargs.hidden_dim=1024, train.lr=0.0003 | improvement:attention | 0.5853 |
+| 17 | tuning/grid: model.decoder_kwargs.hidden_dim=256, train.lr=0.001 | grid | 0.5717 |
+| 18 | tuning/random: model.decoder_kwargs.hidden_dim=256, train.lr=0.0028362441058042294 | random | 0.5715 |
+| 19 | tuning/random: model.decoder_kwargs.hidden_dim=256, train.lr=0.00216630286773814 | random | 0.5698 |
+| 20 | tuning/grid: model.decoder_kwargs.hidden_dim=256, train.lr=0.0003 | grid | 0.5582 |
+| 21 | tuning/random: model.decoder_kwargs.hidden_dim=256, train.lr=0.001494477165671489 | random | 0.5570 |
+| 22 | tuning/grid: model.decoder_kwargs.hidden_dim=256, train.lr=0.003 | grid | 0.5476 |
 
 <!-- /table -->
 
@@ -867,7 +881,7 @@ was touched once per task, after the round-1 winners were known):
 <!-- table:captioning_test -->
 | Encoder | BLEU-1 | BLEU-2 | BLEU-3 | BLEU-4 | ROUGE-L |
 |---|---:|---:|---:|---:|---:|
-| **caption_resnet50_grid_t1 (selected)** | **0.916** | **0.824** | **0.740** | **0.654** | **0.742** |
+| **caption_attention_grid_t2 (selected)** | **0.913** | **0.826** | **0.741** | **0.657** | **0.742** |
 | *Trivial baseline (most frequent caption)* | *0.874* | *0.771* | *0.673* | *0.576* | *0.703* |
 <!-- /table -->
 
@@ -917,11 +931,29 @@ ADR-0011):
 <!-- table:improvement_round -->
 **colorization** — selection metric: `psnr` (validation)
 
-_the improvement round has not run yet_
+| Candidate | Round | PSNR | Δ vs. round 1 |
+|---|---|---:|---:|
+| tuning/random: train.backbone_lr_mult=0.3, train.lr=0.0005769520250036253 | round 1 (best) | 23.3355 | - |
+| improvement/variants: train.lr=0.0003 | improvement | 23.2969 | -0.0386 |
+| improvement/variants: train.lr=0.000577 | improvement | 23.2914 | -0.0441 |
+| improvement/scratch-search: model.decoder_kwargs.base_width=96, train.lr=0.0008 | improvement | 23.0575 | -0.2780 |
+| improvement/scratch-search: model.decoder_kwargs.base_width=64, train.lr=0.0008 | improvement | 22.9919 | -0.3437 |
+| improvement/scratch-search: model.decoder_kwargs.base_width=64, train.lr=0.0005 | improvement | 22.9465 | -0.3890 |
+| improvement/scratch-search: model.decoder_kwargs.base_width=96, train.lr=0.0005 | improvement | 22.4462 | -0.8893 |
 
 **captioning** — selection metric: `bleu4` (validation)
 
-_the improvement round has not run yet_
+| Candidate | Round | BLEU4 | Δ vs. round 1 |
+|---|---|---:|---:|
+| tuning/grid: model.decoder_kwargs.hidden_dim=512, train.lr=0.0003 | round 1 (best) | 0.6339 | - |
+| improvement/attention: model.decoder_kwargs.hidden_dim=512, train.lr=0.001 | improvement | 0.6432 | +0.0093 |
+| improvement/label-smoothing: train.label_smoothing=0.1, train.lr=0.0003 | improvement | 0.6374 | +0.0035 |
+| improvement/label-smoothing: train.label_smoothing=0.2, train.lr=0.0003 | improvement | 0.6176 | -0.0162 |
+| improvement/label-smoothing: train.label_smoothing=0.1, train.lr=0.001 | improvement | 0.6141 | -0.0198 |
+| improvement/attention: model.decoder_kwargs.hidden_dim=1024, train.lr=0.001 | improvement | 0.6097 | -0.0242 |
+| improvement/attention: model.decoder_kwargs.hidden_dim=512, train.lr=0.0003 | improvement | 0.6063 | -0.0276 |
+| improvement/label-smoothing: train.label_smoothing=0.2, train.lr=0.001 | improvement | 0.5980 | -0.0358 |
+| improvement/attention: model.decoder_kwargs.hidden_dim=1024, train.lr=0.0003 | improvement | 0.5853 | -0.0486 |
 <!-- /table -->
 
 **The disclosure.** The test split was evaluated a **second** time, on the
@@ -942,13 +974,15 @@ from ADR-0011, and it is stated here instead of being hidden:
 
 | Evaluation | Model | PSNR (dB) | SSIM | L1 (ab) |
 |---|---|---:|---:|---:|
+| 1st (round 1) | colorize_resnet50_random_t4 | 23.16 | 0.918 | 0.090 |
 | **2nd (after the improvement round)** | **colorize_resnet50_random_t4** | **23.16** | **0.918** | **0.090** |
 
 **Task 2.2 — captioning (test split)**
 
 | Evaluation | Model | BLEU-1 | BLEU-2 | BLEU-3 | BLEU-4 | ROUGE-L |
 |---|---|---:|---:|---:|---:|---:|
-| **2nd (after the improvement round)** | **caption_resnet50_grid_t1** | **0.916** | **0.824** | **0.740** | **0.654** | **0.742** |
+| 1st (round 1) | caption_resnet50_grid_t1 | 0.916 | 0.824 | 0.740 | 0.654 | 0.742 |
+| **2nd (after the improvement round)** | **caption_attention_grid_t2** | **0.913** | **0.826** | **0.741** | **0.657** | **0.742** |
 <!-- /table -->
 
 The models that are shipped are the winners of this second evaluation, so the

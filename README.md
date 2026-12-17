@@ -232,7 +232,7 @@ number carries a small selection bias. Both numbers are reported.
 | Task | Model | Metric | Value | Baseline |
 |---|---|---|---:|---|
 | Colorization (**final**, test) | colorization winner | psnr | 23.1605 dB | grayscale input: 21.23 dB |
-| Captioning (**final**, test) | captioning winner | bleu4 | 0.6540 | trivial baseline: 0.576 BLEU-4 |
+| Captioning (**final**, test) | captioning winner | bleu4 | 0.6575 | trivial baseline: 0.576 BLEU-4 |
 | Colorization (validation) | colorize_scratch | psnr | 23.2279 dB | grayscale input: 21.18 dB |
 | Colorization (validation) | colorize_resnet50 | psnr | 22.9425 dB | grayscale input: 21.18 dB |
 | Captioning (validation) | caption_scratch | bleu4 | 0.5947 | trivial baseline: 0.565 BLEU-4 |
