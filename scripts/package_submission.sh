@@ -31,6 +31,7 @@ mkdir -p "$STAGE"/{docs,figures,metrics,tuning,checkpoints}
 # --- code and documentation -------------------------------------------------
 cp README.md requirements.txt "$STAGE/"
 cp docs/report.md "$STAGE/docs/"
+cp docs/report.tex docs/references.bib "$STAGE/docs/" 2>/dev/null || true
 cp docs/report.pdf "$STAGE/docs/" 2>/dev/null || true
 cp docs/glossary.md docs/phase2-spike.md "$STAGE/docs/" 2>/dev/null || true
 cp docs/mlflow_runs.md docs/mlflow_runs.csv "$STAGE/docs/" 2>/dev/null || true
@@ -56,6 +57,17 @@ grep -oE '!\[[^]]*\]\([^)]+\)' docs/report.md \
         cp "docs/$figure" "$STAGE/figures/"
       elif [ -f "$figure" ]; then
         cp "$figure" "$STAGE/figures/"
+      fi
+    done
+
+# The LaTeX report includes its figures relative to docs/ (architecture
+# diagrams, Grad-CAM grids) - mirror those into docs/figures/ of the archive.
+mkdir -p "$STAGE/docs/figures"
+grep -oE '\\includegraphics(\[[^]]*\])?\{[^}]+\}' docs/report.tex \
+  | grep -oE '\{figures/[^}]+\}' | tr -d '{}' \
+  | while read -r figure; do
+      if [ -f "docs/$figure" ]; then
+        cp "docs/$figure" "$STAGE/docs/$figure"
       fi
     done
 
