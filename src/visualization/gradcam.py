@@ -19,7 +19,7 @@ class GradCAM:
     def _register_hooks(self):
         def forward_hook(module, input, output):
             self.activations = output.detach()
-        
+
         def backward_hook(module, grad_input, grad_output):
             self.gradients = grad_output[0].detach()
 
@@ -43,7 +43,7 @@ class GradCAM:
 
         if class_idx is None: 
             class_idx = logits.argmax(dim=1).item()
-        
+
         self.model.zero_grad()
 
         target_score = logits[0, class_idx]
@@ -56,26 +56,23 @@ class GradCAM:
         cam = (weights[:, None, None] * activations).sum(dim=0)
         cam = F.relu(cam)
 
-        # Normalize to [0, 1]
         cam = cam - cam.min()
         if cam.max() > 0:
             cam = cam / cam.max()
 
-        # Resize to input image size
         cam = cam.cpu().numpy()
         h, w = image_tensor.shape[-2:]
         cam = cv2.resize(cam, (w, h))
 
         return cam
 
-
     def __enter__(self):
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):
         self.remove_hooks()
-                
-        
+
+
 def overlay_heatmap(
     image: np.ndarray,
     heatmap: np.ndarray,
@@ -92,7 +89,6 @@ def overlay_heatmap(
     heatmap_color = cv2.applyColorMap(heatmap_uint8, colormap)
     heatmap_color = cv2.cvtColor(heatmap_color, cv2.COLOR_BGR2RGB)
 
-    # Blend
     overlay = cv2.addWeighted(image, 1 - alpha, heatmap_color, alpha, 0)
     return overlay  
 

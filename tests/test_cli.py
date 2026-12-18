@@ -1,5 +1,3 @@
-"""CLI and configuration smoke tests."""
-
 from __future__ import annotations
 
 import subprocess
@@ -100,19 +98,16 @@ def test_cli_help_lists_task_registry():
     assert "classification" in result.stdout
 
 
-# --- Task 1 tuning: trial score and resume -----------------------------------
-
-
 def test_best_epoch_metrics_scores_the_best_epoch_not_the_last():
     import src.cli as cli
 
     history = {
-        "val_acc": [0.10, 0.40, 0.35, 0.30],  # early stopping ran past the best
+        "val_acc": [0.10, 0.40, 0.35, 0.30],  
         "val_f1": [0.05, 0.38, 0.33, 0.29],
     }
     metrics = cli.best_epoch_metrics(history)
     assert metrics["val_acc"] == 0.40
-    assert metrics["val_f1"] == 0.38  # same epoch as the best accuracy
+    assert metrics["val_f1"] == 0.38  
     assert metrics["best_epoch"] == 2
 
 
@@ -123,7 +118,6 @@ def test_best_epoch_metrics_handles_an_empty_history():
 
 
 def _run_fake_classification_tune(monkeypatch, tmp_path, fit_calls):
-    """Run cmd_tune with fakes for data, model and trainer; record fit() calls."""
     import yaml
 
     import src.cli as cli
@@ -177,7 +171,6 @@ def test_classification_tune_records_the_best_epoch(monkeypatch, tmp_path):
 
 
 def test_classification_tune_resumes_an_interrupted_trial(monkeypatch, tmp_path):
-    # Trial 1 was interrupted: its checkpoint directory holds a last.pt.
     trial_dir = tmp_path / "outputs" / "checkpoints" / "cls_grid_t1"
     trial_dir.mkdir(parents=True)
     (trial_dir / "last.pt").write_bytes(b"")
@@ -185,12 +178,11 @@ def test_classification_tune_resumes_an_interrupted_trial(monkeypatch, tmp_path)
     fit_calls = []
     _run_fake_classification_tune(monkeypatch, tmp_path, fit_calls)
     calls = dict(fit_calls)
-    assert calls["cls_grid_t0"] is None  # never ran -> fresh start
+    assert calls["cls_grid_t0"] is None  
     assert calls["cls_grid_t1"] == str(Path("outputs/checkpoints/cls_grid_t1/last.pt"))
 
 
 def test_classification_tune_opens_distinct_mlflow_run_per_trial(monkeypatch, tmp_path):
-    """Each trial must use its own MLflow run so param logging does not collide."""
     import yaml
     from mlflow.tracking import MlflowClient
 

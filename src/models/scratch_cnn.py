@@ -1,5 +1,3 @@
-"""Scratch CNN encoder with residual connections for CUB-200 classification."""
-
 from typing import Dict, List, Optional, Sequence, Union
 
 import torch
@@ -11,7 +9,6 @@ _ACTIVATIONS = ("relu", "gelu", "leaky_relu")
 
 
 def _make_activation(name: str) -> nn.Module:
-    """Build one of the supported residual-block activations."""
     name = str(name).lower()
     if name == "relu":
         return nn.ReLU(inplace=True)
@@ -25,12 +22,7 @@ def _make_activation(name: str) -> nn.Module:
 
 
 class ResidualBlock(nn.Module):
-    """Basic residual block with two convolutions and a skip connection.
 
-    The defaults reproduce the original 3x3, batch-norm, ReLU block exactly;
-    kernel size, activation and normalisation are configurable for architecture
-    searches without changing the published default state-dict layout.
-    """
 
     def __init__(
         self,
@@ -96,18 +88,7 @@ class ResidualBlock(nn.Module):
 
 
 class ScratchCNN(BaseEncoder):
-    """ResNet-style CNN trained from scratch for 200-class classification.
 
-    The default is a ResNet-8-style network: two residual blocks in each of
-    four stages with widths 64/128/256/512. One block per stage hit a
-    training-accuracy ceiling (~60%) once regularization fixed overfitting, so
-    the extra block per stage adds capacity where it matters.
-
-    Stage widths, per-stage depth, kernel size, activation and batch
-    normalization are configurable for architecture experiments. The defaults
-    preserve the original state-dict keys and tensor shapes, so existing
-    checkpoints load without migration.
-    """
 
     DEFAULT_STAGE_WIDTHS = (64, 128, 256, 512)
 
@@ -211,14 +192,7 @@ class ScratchCNN(BaseEncoder):
         return self.feature_maps(x)[-1]
 
     def feature_maps(self, x: torch.Tensor) -> List[torch.Tensor]:
-        """Stage feature maps, shallow -> deep (ADR-0008).
 
-        Returns the output of layer1..layer4 (post-activation). For the
-        default architecture and a 224px input these are 56x56/64ch,
-        28x28/128ch, 14x14/256ch and 7x7/512ch. The resolutions match
-        ResNetEncoder's ladder; the U-Net decoder projects each skip to a
-        common width, so configurable stage widths need no decoder rewrite.
-        """
         x = self.stem(x)
         f1 = self.layer1(x)
         f2 = self.layer2(f1)
@@ -232,15 +206,10 @@ class ScratchCNN(BaseEncoder):
         return self.head(x)
 
     def cam_target_layer(self) -> nn.Module:
-        """Last convolutional layer for Grad-CAM.
 
-        The final residual block is not itself a conv layer, so hook the
-        block's conv2 — same convention as ResNetEncoder.cam_target_layer.
-        """
         return self.layer4[-1].conv2
 
     def architecture_summary(self) -> Dict[str, object]:
-        """Configurable architecture details for logs, checkpoints and MLflow."""
         return {
             "stage_widths": list(self.stage_widths),
             "blocks_per_stage": list(self.blocks_per_stage),

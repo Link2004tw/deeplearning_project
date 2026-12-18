@@ -1,5 +1,3 @@
-"""Tests for the colorization pipeline (ADR-0002 through ADR-0014)."""
-
 from __future__ import annotations
 
 import numpy as np
@@ -32,13 +30,7 @@ from src.training.colorization_trainer import ColorizationTrainer
 from src.visualization.colorization import plot_colorization_grid
 
 
-# ---------------------------------------------------------------------------
-# Color space (G2)
-# ---------------------------------------------------------------------------
-
-
 def test_rgb_to_lab_matches_skimage():
-    """Our torch conversion must agree with the skimage reference."""
     rng = np.random.default_rng(0)
     rgb = rng.random((3, 16, 16, 3)).astype(np.float32)
     ours = rgb_to_lab(torch.from_numpy(rgb).permute(0, 3, 1, 2)).permute(0, 2, 3, 1).numpy()
@@ -47,7 +39,6 @@ def test_rgb_to_lab_matches_skimage():
 
 
 def test_lab_to_rgb_matches_skimage():
-    """In-gamut Lab values must convert identically to the skimage reference."""
     rng = np.random.default_rng(1)
     rgb = rng.random((3, 16, 16, 3)).astype(np.float32)
     lab = color.rgb2lab(rgb)
@@ -57,7 +48,6 @@ def test_lab_to_rgb_matches_skimage():
 
 
 def test_lab_round_trip_is_lossless():
-    """RGB -> Lab -> RGB must return the original image (ADR-0009)."""
     rng = np.random.default_rng(2)
     rgb = rng.random((2, 24, 24, 3)).astype(np.float32)
     tensor = torch.from_numpy(rgb).permute(0, 3, 1, 2)
@@ -80,19 +70,12 @@ def test_scaled_ab_to_rgb_uses_same_path():
     assert torch.allclose(scaled_ab_to_rgb(lightness, ab), rgb, atol=1e-3)
 
 
-# ---------------------------------------------------------------------------
-# Class rebalancing (ADR-0013)
-# ---------------------------------------------------------------------------
-
-
 def test_histogram_counts_land_in_right_bins():
-    """Bin convention: index = floor((value + 1) / 2 * bins), clamped."""
     values = torch.tensor([[-1.0, -1.0], [1.0, 1.0], [0.0, 0.0]])
     histogram = compute_ab_histogram(values, bins=2)
     assert histogram.shape == (2, 2)
     assert histogram.sum() == 3
-    assert histogram[0, 0] == 1  # a=-1 -> bin 0, b=-1 -> bin 0
-    # a=+1 -> bin 1, b=+1 -> bin 1; the midpoint 0 also lands in the upper bin.
+    assert histogram[0, 0] == 1  
     assert histogram[1, 1] == 2
     assert histogram[0, 1] == 0
     assert histogram[1, 0] == 0
@@ -101,7 +84,7 @@ def test_histogram_counts_land_in_right_bins():
 def test_rebalance_weights_favor_rare_colors():
     histogram = torch.tensor([[100.0, 1.0], [1.0, 1.0]])
     weights = class_rebalance_weights(histogram, gamma=0.5)
-    assert weights[0, 0] < weights[0, 1]  # common bin weighs less
+    assert weights[0, 0] < weights[0, 1]  
     assert weights.mean().item() == pytest.approx(1.0, abs=1e-5)
 
 
@@ -113,7 +96,7 @@ def test_uniform_histogram_gives_uniform_weights():
 
 def test_lookup_weights_returns_per_pixel_map():
     weights = torch.tensor([[0.5, 2.0], [1.0, 1.0]])
-    ab = torch.tensor([[[[-1.0]], [[1.0]]]])  # a=-1 -> bin 0, b=+1 -> bin 1
+    ab = torch.tensor([[[[-1.0]], [[1.0]]]])  
     weight_map = lookup_ab_weights(ab, weights, bins=2)
     assert weight_map.shape == (1, 1, 1, 1)
     assert weight_map.item() == pytest.approx(2.0)
@@ -124,13 +107,7 @@ def test_rebalanced_loss_equals_weighted_l1():
     target = torch.tensor([[[[0.5]], [[0.0]]]])
     weights = torch.tensor([[1.0, 3.0], [1.0, 1.0]])
     loss = rebalanced_l1_loss(pred, target, weights, bins=2)
-    # per-pixel L1 = 0.25, weight for bin (a=0 -> bin 1, b=0 -> bin 1) = 1.0
     assert loss.item() == pytest.approx(0.25, abs=1e-6)
-
-
-# ---------------------------------------------------------------------------
-# Model (G3)
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -184,14 +161,12 @@ def test_decoder_rejects_pooled_features():
 
 
 def test_one_channel_resnet_conv1_is_channel_average():
-    """ADR-0005: the 1-channel stem keeps the mean of the 3-channel weights."""
     from src.models.resnet import ResNetEncoder
 
     encoder = ResNetEncoder(model_name="resnet18", pretrained=False, in_channels=1)
     assert encoder.backbone.conv1.weight.shape[1] == 1
 
     three_channel = ResNetEncoder(model_name="resnet18", pretrained=False, in_channels=3)
-    # Same seed -> same init; compare the mean of the 3-channel stem.
     torch.manual_seed(0)
     encoder_a = ResNetEncoder(model_name="resnet18", pretrained=False, in_channels=1)
     torch.manual_seed(0)
@@ -204,7 +179,6 @@ def test_one_channel_resnet_conv1_is_channel_average():
 
 
 def test_m1_checkpoint_loads_into_colorization_backbone():
-    """ADR-0007: the M1 checkpoint initializes the ResNet50 backbone."""
     from pathlib import Path
 
     checkpoint = Path("outputs/checkpoints/resnet50_reg/best.pt")
@@ -218,11 +192,6 @@ def test_m1_checkpoint_loads_into_colorization_backbone():
     report = load_m1_encoder_weights(encoder, str(checkpoint), verbose=False)
     assert report["loaded_keys"] > 100
     assert not report["missing_keys"]
-
-
-# ---------------------------------------------------------------------------
-# Metrics (G4)
-# ---------------------------------------------------------------------------
 
 
 def test_psnr_of_identical_images_is_infinite():
@@ -259,13 +228,7 @@ def test_l1_ab_is_zero_for_identical():
     assert l1_ab(ab, ab) == 0.0
 
 
-# ---------------------------------------------------------------------------
-# Frozen normalization statistics (spike finding)
-# ---------------------------------------------------------------------------
-
-
 def test_frozen_norms_stay_in_eval_mode():
-    """A frozen BatchNorm must not update its pretrained statistics."""
     import torch.nn as nn
 
     from src.training.norm_utils import set_frozen_norms_eval
@@ -284,7 +247,6 @@ def test_frozen_norms_stay_in_eval_mode():
 
 
 def test_training_does_not_move_frozen_batchnorm_statistics(tmp_path):
-    """The colorization trainer must leave a frozen backbone's BN stats alone."""
     import torch.nn as nn
 
     from src.training.norm_utils import set_frozen_norms_eval
@@ -299,13 +261,7 @@ def test_training_does_not_move_frozen_batchnorm_statistics(tmp_path):
     assert torch.allclose(model[1].running_mean, before)
 
 
-# ---------------------------------------------------------------------------
-# Trainer (G4)
-# ---------------------------------------------------------------------------
-
-
 class _FakeColorLoader:
-    """Yields deterministic ``(L, ab)`` batches."""
 
     def __init__(self, batches=2, batch_size=2, size=32):
         self.batches = batches
@@ -380,7 +336,6 @@ def test_best_checkpoint_tracks_highest_psnr(tmp_path):
 
 
 def test_colorization_trainer_resumes_from_checkpoint(tmp_path):
-    """An interrupted run continues instead of restarting (see the runner)."""
     model = build_colorization_model("scratch_cnn", verbose=False)
     output_dir = tmp_path / "colorize"
     trainer = ColorizationTrainer(
@@ -418,14 +373,8 @@ def test_colorization_trainer_resumes_from_checkpoint(tmp_path):
         },
     )
     history = resumed.fit(resume_from=str(output_dir / "last.pt"))
-    # One epoch from the first run plus one from the resumed run.
     assert len(history["train_loss"]) == 2
     assert len(history["psnr"]) == 2
-
-
-# ---------------------------------------------------------------------------
-# Visualization (G4)
-# ---------------------------------------------------------------------------
 
 
 def test_colorization_grid_figure_has_three_rows(tmp_path):
@@ -434,4 +383,4 @@ def test_colorization_grid_figure_has_three_rows(tmp_path):
     path = tmp_path / "grid.png"
     figure = plot_colorization_grid(lightness, ab, ab, n=4, save_path=str(path))
     assert path.exists()
-    assert len(figure.axes) == 12  # 3 rows x 4 columns
+    assert len(figure.axes) == 12

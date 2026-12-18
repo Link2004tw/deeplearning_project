@@ -1,17 +1,13 @@
-"""Encoder registry/factory: build_encoder(name, **kwargs)."""
-
 from typing import Dict, Any
 import torch.nn as nn
 from .encoder import BaseEncoder
 from .classifier import ImageClassifier
 
 
-# Registry of encoder builders
 _ENCODER_REGISTRY: Dict[str, callable] = {}
 
 
 def register_encoder(name: str):
-    """Decorator to register an encoder builder."""
     def decorator(fn):
         _ENCODER_REGISTRY[name] = fn
         return fn
@@ -19,22 +15,13 @@ def register_encoder(name: str):
 
 
 def build_encoder(name: str, **kwargs) -> BaseEncoder:
-    """
-    Build an encoder by name.
 
-    Args:
-        name: Encoder name (e.g., "scratch_cnn", "resnet50", "efficientnet_b0").
-        **kwargs: Arguments passed to the encoder constructor.
 
-    Returns:
-        BaseEncoder instance.
-    """
     if name not in _ENCODER_REGISTRY:
         raise ValueError(f"Unknown encoder: {name}. Available: {list(_ENCODER_REGISTRY.keys())}")
     return _ENCODER_REGISTRY[name](**kwargs)
 
 
-# Built-in encoders
 @register_encoder("scratch_cnn")
 def _build_scratch_cnn(
     feature_dim: int = 512,
@@ -47,13 +34,7 @@ def _build_scratch_cnn(
     activation: str = "relu",
     batch_norm: bool = True,
 ) -> BaseEncoder:
-    """Build the configurable residual scratch CNN.
 
-    ``pretrained`` is accepted and ignored: the scratch encoder has no
-    pretrained weights, but a config that sets ``pretrained: false`` for every
-    encoder (which is what the captioning config does) must not crash on it.
-    The architecture arguments default to the published ResNet-8-style model.
-    """
     from .scratch_cnn import ScratchCNN
     return ScratchCNN(
         feature_dim=feature_dim,

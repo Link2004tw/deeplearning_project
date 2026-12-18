@@ -1,17 +1,3 @@
-"""Export the final winners as slim (weights-only) checkpoints.
-
-The checkpoints of the runs carry the optimizer and the scheduler state, so
-they are 2-3 times larger than the model itself (the colorization ResNet50 is
-393 MB). For the submission archive only the **weights** are needed: the
-optimizer state has no value once the run is over.
-
-The script reads ``outputs/metrics/final_selection.json`` (written by
-``scripts/select_final_models.py``) and writes one slim checkpoint per task.
-
-Usage:
-    PYTHONPATH=. .venv/bin/python scripts/export_final_weights.py [output_dir]
-"""
-
 from __future__ import annotations
 
 import json

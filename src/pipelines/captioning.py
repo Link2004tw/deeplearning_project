@@ -1,8 +1,3 @@
-"""Captioning pipeline: train / evaluate / predict.
-
-Thin orchestration layer used by the CLI (ADR-0021).
-"""
-
 from __future__ import annotations
 
 import json
@@ -65,27 +60,17 @@ def train(
     tracker: Optional[Any] = None,
     resume: bool = False,
 ) -> Dict[str, Any]:
-    """Train the caption decoder and evaluate it on the validation split.
 
-    Args:
-        cfg: the run config.
-        device: torch device string.
-        tracker: optional tracker (built from the config when omitted).
-        resume: continue from ``<output_dir>/last.pt`` when it exists.
-    """
     dev = _device(device)
     data_cfg = dict(cfg.get("data", {}) or {})
     data_cfg.setdefault("seed", cfg.get("seed", 42))
     train_cfg = dict(cfg.get("train", {}) or {})
-    # The decoding settings are a top-level section, but the trainer only
-    # sees the train section - merge them in (ADR-0026).
     gen_cfg = dict(cfg.get("generation", {}) or {})
     train_cfg.setdefault("beam_size", int(gen_cfg.get("beam_size", 1)))
     train_cfg.setdefault(
         "length_norm_alpha", float(gen_cfg.get("length_norm_alpha", 1.0))
     )
 
-    # Honour the config's seed so two runs of the same config match.
     seed_everything(cfg.get("seed", 42))
 
     train_loader, val_loader, test_loader, meta = build_captioning_dataloaders(data_cfg)
@@ -115,9 +100,6 @@ def train(
             "encoder_checkpoint": meta["encoder_checkpoint"],
             "encoder_kwargs": model_cfg.get("encoder_kwargs"),
             "decoder_kwargs": model_cfg.get("decoder_kwargs"),
-            # The decoder type and the feature shape travel with the
-            # checkpoint, so a later evaluation rebuilds the same model
-            # (the attention decoder needs the map, ADR-0027).
             "decoder": str(model_cfg.get("decoder", "lstm")),
             "feature_kind": meta.get("feature_kind", "pooled"),
             "feature_shape": list(meta.get("feature_shape") or ()),
@@ -133,8 +115,6 @@ def train(
         resume_from=str(trainer.output_dir / "last.pt") if resume else None
     )
 
-    # Evaluate the *selected* model: the best checkpoint (best validation
-    # BLEU-4, ADR-0025), not the weights of the last epoch.
     best_path = Path(trainer.output_dir) / "best.pt"
     if best_path.exists():
         state = torch.load(best_path, map_location=dev, weights_only=False)
@@ -156,7 +136,6 @@ def train(
     metrics["best_epoch"] = metrics_best_epoch
     metrics["beam_size"] = int(train_cfg.get("beam_size", 1))
 
-    # Trivial baseline ("most frequent training caption") next to the model.
     baseline_caption = most_frequent_caption(meta.get("train_references", []))
     if baseline_caption:
         baseline = evaluate_trivial_baseline(meta["references"]["val"], baseline_caption)
@@ -179,7 +158,6 @@ def train(
         length_norm_alpha=float(train_cfg.get("length_norm_alpha", 1.0)),
     )
 
-    # Training curves (requirement: train vs. validation curves for every task).
     curves_path = Path("outputs/figures") / f"{run_name}_curves.png"
     plot_task_curves(
         history,
@@ -229,7 +207,6 @@ def _sample_figure(
     beam_size: int = 1,
     length_norm_alpha: float = 1.0,
 ) -> Optional[str]:
-    """Save a figure with generated captions next to their references."""
     model.eval()
     samples = []
     image_loader = meta["image_loaders"]["val"]
@@ -262,11 +239,7 @@ def evaluate(
     split: str = "test",
     device: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Evaluate a trained captioning checkpoint on a split."""
     dev = _device(device)
-    # The checkpoint knows the model it was trained with (the tuning grid
-    # changes the decoder width) and the decoder settings it was validated
-    # with (beam size); the stored config wins over the command-line one.
     state = torch.load(checkpoint, map_location=dev, weights_only=False)
     cfg = merge_checkpoint_config(cfg, state.get("config"))
     data_cfg = dict(cfg.get("data", {}) or {})
@@ -297,9 +270,6 @@ def evaluate(
     )
     metrics["beam_size"] = beam_size
 
-    # The trivial baseline ("most frequent training caption") anchors the BLEU
-    # numbers: a model that does not beat it has not learned to look at the
-    # image.
     baseline_caption = most_frequent_caption(meta.get("train_references", []))
     if baseline_caption:
         baseline = evaluate_trivial_baseline(references, baseline_caption)
@@ -329,17 +299,9 @@ def predict(
     image_path: str,
     device: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Generate a caption for a single image.
 
-    The model is rebuilt from the checkpoint itself (vocabulary, encoder and
-    decoder configuration travel in the checkpoint metadata), so inference
-    needs neither the dataset nor a matching config file.
-    """
     dev = _device(device)
     state = torch.load(checkpoint, map_location=dev, weights_only=False)
-    # The checkpoint owns the data/model config (image size, encoder, decoder);
-    # the command-line config only supplies the generation settings if the
-    # checkpoint did not store them.
     cfg = merge_checkpoint_config(cfg, state.get("config"))
     data_cfg = dict(cfg.get("data", {}) or {})
     image_size = int(data_cfg.get("image_size", 224))
@@ -364,8 +326,6 @@ def predict(
         encoder_kwargs=encoder_kwargs,
         checkpoint=encoder_checkpoint,
         decoder_kwargs=decoder_kwargs,
-        # The attention decoder (ADR-0027) reads the encoder's feature map
-        # instead of its pooled vector; the checkpoint says which one it is.
         decoder_type=str(metadata.get("decoder") or model_cfg.get("decoder", "lstm")),
         feature_shape=feature_shape,
         verbose=False,

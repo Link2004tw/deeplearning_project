@@ -1,5 +1,3 @@
-"""Trainer: fit() -> history, saves best checkpoint."""
-
 import math
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -15,13 +13,7 @@ from src.training.scheduler_utils import restore_scheduler_progress
 
 
 class _LinearWarmupScheduler:
-    """Linearly warm up each param group's lr from 0 to base_lr over N epochs.
 
-    `step(epoch)` must be called *before* the epoch it applies to, so epoch 1
-    runs at `base_lr / warmup_epochs` instead of the full base lr. Calling it
-    after the epoch (the previous behaviour) meant the very first epoch trained
-    at full LR, then dipped and jumped back up — the opposite of a warmup.
-    """
 
     def __init__(self, optimizer: torch.optim.Optimizer, base_lrs: List[float], warmup_epochs: int):
         self.optimizer = optimizer
@@ -34,7 +26,6 @@ class _LinearWarmupScheduler:
             group["lr"] = base_lr * factor
 
 
-# Normalization layers whose running statistics are updated while `.train()` is on.
 _NORM_TYPES = (
     nn.BatchNorm1d,
     nn.BatchNorm2d,
@@ -48,21 +39,7 @@ _NORM_TYPES = (
 
 
 def _set_frozen_norms_eval(model: nn.Module, freeze_bn: bool = False) -> None:
-    """Put normalization layers in eval mode when their weights don't train.
 
-    BatchNorm updates its running mean/variance in train mode even when every
-    parameter has `requires_grad=False`. With a small batch (4) that overwrites
-    the pretrained statistics of a frozen backbone within a few steps, which is
-    exactly what phase 1 of a staged fine-tune must not do. Norms with no
-    trainable parameters therefore stay in eval mode; `freeze_bn=True` additionally
-    freezes the statistics of *every* norm layer, including ones whose weights are
-    still training. That combination is dangerous: with nothing renormalizing the
-    activations, drift compounds through the network, gradients collapse, and
-    Adam's scale-invariant steps keep updating the weights at full magnitude —
-    driving the model into a permanent dead state where features are exactly 0
-    and the loss pins at ln(num_classes). Only use `freeze_bn` when the backbone
-    itself is frozen (the Trainer prints a warning for the risky case).
-    """
     for module in model.modules():
         if not isinstance(module, _NORM_TYPES):
             continue
@@ -72,7 +49,6 @@ def _set_frozen_norms_eval(model: nn.Module, freeze_bn: bool = False) -> None:
 
 
 def _mixup_data(x: torch.Tensor, y: torch.Tensor, alpha: float):
-    """Return mixed inputs, pairs of targets, and lambda."""
     if alpha <= 0:
         return x, y, y, 1.0
     lam = float(torch.distributions.Beta(alpha, alpha).sample())
@@ -84,7 +60,6 @@ def _mixup_data(x: torch.Tensor, y: torch.Tensor, alpha: float):
 
 
 def _cutmix_data(x: torch.Tensor, y: torch.Tensor, alpha: float):
-    """Return cutmixed inputs, pairs of targets, and lambda."""
     if alpha <= 0:
         return x, y, y, 1.0
     lam = float(torch.distributions.Beta(alpha, alpha).sample())
@@ -110,7 +85,6 @@ def _mixup_criterion(criterion, pred, y_a, y_b, lam):
 
 
 class Trainer:
-    """Training loop with validation, scheduling, early stopping, and checkpointing."""
 
     def __init__(
         self,
@@ -128,10 +102,6 @@ class Trainer:
         self.cfg = dict(cfg)
         self.tracker = tracker
         self.metadata = dict(metadata or {})
-        # ``full_config`` is the entire run configuration (model + data +
-        # train). Checkpoints use it when available so a configurable encoder
-        # can be rebuilt exactly during evaluation. The train-only ``cfg``
-        # remains the fallback for older callers and checkpoints.
         self.full_config = dict(full_config) if full_config is not None else None
 
         self.device = next(self.model.parameters()).device
@@ -177,8 +147,6 @@ class Trainer:
             self._warmup_scheduler = _LinearWarmupScheduler(
                 self.optimizer, base_lrs, self.warmup_epochs
             )
-            # Start from zero so no epoch trains at the full base lr before
-            # the warmup has had a chance to ramp up.
             for group in self.optimizer.param_groups:
                 group["lr"] = 0.0
 
@@ -244,9 +212,6 @@ class Trainer:
         if name in {"", "none", "null"}:
             return None
         if name == "cosine":
-            # After a warmup the main scheduler only gets to step once per
-            # post-warmup epoch, so shrink T_max accordingly — otherwise the
-            # decay would never reach min_lr before training ends.
             default_t_max = max(1, self.epochs - self.warmup_epochs)
             t_max = max(1, int(self.cfg.get("t_max", default_t_max)))
             return CosineAnnealingLR(
@@ -275,9 +240,6 @@ class Trainer:
 
     def _train_epoch(self, epoch: int) -> Dict[str, float]:
         self.model.train()
-        # `train()` on the whole module re-enables BatchNorm statistics updates;
-        # undo that for any norm layer whose weights are frozen (or all of them
-        # when `freeze_bn` is set).
         _set_frozen_norms_eval(self.model, freeze_bn=self.freeze_bn)
         total_loss = 0.0
         total_correct = 0
@@ -316,7 +278,6 @@ class Trainer:
                     loss = self.criterion(logits, labels)
                 else:
                     loss = _mixup_criterion(self.criterion, logits, y_a, y_b, lam)
-                # Scale loss for gradient accumulation
                 loss = loss / self.grad_accum_steps
 
             if self.scaler is not None:
@@ -324,7 +285,6 @@ class Trainer:
             else:
                 loss.backward()
 
-            # Step optimizer only after accumulating enough gradients
             if (batch_idx + 1) % self.grad_accum_steps == 0:
                 if self.scaler is not None:
                     if self.grad_clip > 0:
@@ -354,8 +314,6 @@ class Trainer:
 
         total_samples = max(total_samples, 1)
 
-        # Flush any remaining accumulated gradients if batch count isn't
-        # divisible by grad_accum_steps (so no updates are silently dropped).
         if (len(self.train_loader)) % self.grad_accum_steps != 0:
             if self.scaler is not None:
                 if self.grad_clip > 0:
@@ -431,7 +389,6 @@ class Trainer:
 
     @staticmethod
     def _read_best_val_acc(path: Path) -> Optional[float]:
-        """Read val_acc from an existing best.pt, or None if it doesn't exist."""
         if not path.exists():
             return None
         try:
@@ -465,9 +422,6 @@ class Trainer:
         best_path = self.output_dir / "best.pt"
         existing_best_acc = self._read_best_val_acc(best_path)
 
-        # Only overwrite best.pt if the new model is strictly better than what
-        # is already on disk. This guarantees a worse model can never replace
-        # the best checkpoint, even if the in-memory logic is bypassed.
         if is_best and (existing_best_acc is None or val_acc > existing_best_acc):
             torch.save(payload, best_path)
             print(f"  saved best checkpoint (val_acc={val_acc:.4f}) -> {best_path}")
@@ -483,7 +437,6 @@ class Trainer:
     def load_best_checkpoint(
         model: nn.Module, checkpoint_path: Path, device: Optional[torch.device] = None
     ) -> Dict[str, Any]:
-        """Load a model from a best.pt checkpoint and return the checkpoint payload."""
         device = device or torch.device("cpu")
         checkpoint = torch.load(checkpoint_path, map_location=device)
         model.load_state_dict(checkpoint["model_state_dict"])
@@ -492,13 +445,7 @@ class Trainer:
         return checkpoint
 
     def fit(self, resume_from: Optional[str] = None) -> Dict[str, List[float]]:
-        """Train for ``epochs`` epochs; returns the history dict.
 
-        Args:
-            resume_from: optional path to a ``last.pt`` checkpoint. The model,
-                optimizer and scheduler progress are restored and training
-                continues with the next epoch instead of restarting.
-        """
         history: Dict[str, List[float]] = {
             "train_loss": [],
             "train_acc": [],
@@ -552,7 +499,6 @@ class Trainer:
         )
 
         for epoch in range(start_epoch, self.epochs + 1):
-            # Warmup runs *before* the epoch so epoch 1 never trains at full LR.
             in_warmup = self._warmup_scheduler is not None and epoch <= self.warmup_epochs
             if in_warmup:
                 self._warmup_scheduler.step(epoch)

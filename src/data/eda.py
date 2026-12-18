@@ -11,8 +11,6 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-# ``imagehash`` is imported lazily in ``scan_images`` so importing the EDA
-# module and testing its pure hash helpers does not require the dependency.
 
 from src.data.captions import (Vocabulary, clean_captions, find_typos,
                                fix_typos, split_description)
@@ -27,7 +25,6 @@ def save_fig(fig, out_dir, name):
     plt.close(fig)
 
 
-# ---------- classes ----------
 def class_distribution(labels, class_names, out_dir):
     counts = np.bincount(labels, minlength=len(class_names))
     fig, ax = plt.subplots(figsize=(14, 4))
@@ -40,16 +37,10 @@ def class_distribution(labels, class_names, out_dir):
             "max": int(counts.max()), "mean": float(counts.mean())}
 
 
-# ---------- images ----------
-# Perceptual hashing: a 64-bit fingerprint of what the picture looks like.
-# The exact MD5 hash detects byte-identical thumbnails; the phash also catches
-# re-encoded or slightly changed copies. Hamming distance 0 means identical
-# phash values, while <=4 of 64 bits is treated as a near duplicate to review.
 POPCOUNT = np.array([bin(i).count("1") for i in range(256)], dtype=np.uint8)
 
 
 def scan_images(ds):
-    """Decode every image: record size/mode, exact and perceptual hashes."""
     import imagehash
 
     records, corrupt = [], []
@@ -88,12 +79,7 @@ def image_stats(records, out_dir):
 
 
 def hamming_matches(a, b=None, max_dist=4, chunk_size=512):
-    """Return (i, j, distance) pairs whose 64-bit hashes are close.
 
-    ``a`` is compared with itself when ``b is None``; each unordered pair is
-    returned once. The comparison is chunked so a 10k-image split does not
-    materialise the full pairwise distance matrix in memory.
-    """
     hashes_a = np.asarray(a, dtype=np.uint64)
     hashes_b = hashes_a if b is None else np.asarray(b, dtype=np.uint64)
     if hashes_a.ndim != 1 or hashes_b.ndim != 1:
@@ -118,12 +104,7 @@ def hamming_matches(a, b=None, max_dist=4, chunk_size=512):
 
 
 def find_duplicates(records_a, records_b=None, max_dist=4):
-    """Dataset-index pairs of exact or near-duplicate images.
 
-    With ``records_b is None`` the search is inside one split. Supplying a
-    second record list searches between two splits. Exact duplicates have a
-    phash distance of 0; near duplicates have distance <= ``max_dist``.
-    """
     other = records_a if records_b is None else records_b
     pairs = hamming_matches(
         [record["phash"] for record in records_a],
@@ -137,7 +118,6 @@ def find_duplicates(records_a, records_b=None, max_dist=4):
 
 
 def plot_duplicate_pairs(ds_a, ds_b, pairs, out_dir, name, n=6):
-    """Show the closest duplicate pairs for a visual leakage review."""
     if not pairs:
         return
     pairs = sorted(pairs, key=lambda pair: pair[2])[:n]
@@ -155,7 +135,6 @@ def plot_duplicate_pairs(ds_a, ds_b, pairs, out_dir, name, n=6):
     save_fig(fig, out_dir, name)
 
 
-# ---------- captions ----------
 def caption_stats(descriptions, out_dir, typo_map=None):
     raw = [split_description(d) for d in descriptions]
     cleaned = [clean_captions(c) for c in raw]
@@ -190,7 +169,6 @@ def caption_stats(descriptions, out_dir, typo_map=None):
     }, typo_map
 
 
-# ---------- augmentation ----------
 def augmentation_examples(ds, out_dir, image_size=128, n_images=4, n_aug=5, aug=None):
     tf = get_train_transform(image_size, aug)
     fig, axes = plt.subplots(n_images, n_aug + 1, figsize=(2.5 * (n_aug + 1), 2.5 * n_images))
@@ -207,7 +185,6 @@ def augmentation_examples(ds, out_dir, image_size=128, n_images=4, n_aug=5, aug=
     save_fig(fig, out_dir, "augmentation_examples.png")
 
 def sample_images(ds, class_names, out_dir, n=8):
-    """Grid of random-ish photos with label + first caption."""
     fig, axes = plt.subplots(2, 4, figsize=(14, 7))
     step = max(1, len(ds) // n)
     for ax, i in zip(axes.ravel(), range(0, len(ds), step)):
@@ -220,14 +197,12 @@ def sample_images(ds, class_names, out_dir, n=8):
 
 
 def save_clean_captions(descriptions, typo_map, path):
-    """Final cleaned captions: list (one entry per image, same order as the dataset) of lists of strings."""
     cleaned = [[fix_typos(c, typo_map) for c in clean_captions(split_description(d))]
                for d in descriptions]
     with open(path, "w") as f:
         json.dump(cleaned, f)
 
 
-# ---------- run everything ----------
 def run_eda(cache_dir="data/cub", out_dir="outputs/figures", data_dir="outputs", image_size=128,
             aug=None, val_split=0.1, seed=42):
     Path(out_dir).mkdir(parents=True, exist_ok=True)
@@ -261,8 +236,6 @@ def run_eda(cache_dir="data/cub", out_dir="outputs/figures", data_dir="outputs",
     duplicate_cross = find_duplicates(tr_records, te_records)
     summary["duplicate_pairs_in_train"] = len(duplicate_train)
     summary["train_test_overlap_pairs"] = len(duplicate_cross)
-    # Keep the original summary names for existing report consumers. They now
-    # report near-duplicate pairs, the more sensitive of the two audits.
     summary["duplicates_in_train"] = len(duplicate_train)
     summary["train_test_overlap"] = len(duplicate_cross)
     summary["exact_duplicate_groups_in_train"] = len(exact_train_duplicate_groups)
@@ -287,12 +260,9 @@ def run_eda(cache_dir="data/cub", out_dir="outputs/figures", data_dir="outputs",
         with open(typo_path, "w") as f:
             json.dump(typo_map, f, indent=2)
 
-
     save_clean_captions(descs, typo_map, Path(data_dir) / "captions_train.json")
     save_clean_captions(test_descs, typo_map, Path(data_dir) / "captions_test.json")
 
-    # Use the exact split settings as the training loaders, so EDA artefacts
-    # and model data always describe the same train/validation partition.
     train_idx, val_idx = make_split(labels, val_fraction=val_split, seed=seed)
     save_split(train_idx, val_idx, Path(data_dir) / "split.json")
     vocab_caps = [fix_typos(c, typo_map)

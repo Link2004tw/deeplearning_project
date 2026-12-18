@@ -1,10 +1,3 @@
-"""Captioning model: frozen visual encoder + LSTM decoder (ADR-0015, ADR-0016).
-
-The decoder consumes the encoder's pooled image vector, which is projected to
-the LSTM's initial hidden/cell state. Training is teacher-forced
-cross-entropy; inference is greedy decoding (ADR-0018).
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -15,20 +8,7 @@ import torch.nn as nn
 
 
 class CaptionDecoder(nn.Module):
-    """LSTM decoder conditioned on a single image vector.
 
-    Args:
-        vocab_size: size of the token vocabulary.
-        embed_dim: token embedding width.
-        hidden_dim: LSTM hidden width.
-        num_layers: LSTM layers.
-        dropout: dropout on the embedding, the image projection and (for
-            multi-layer LSTMs) between layers.
-        image_feature_dim: width of the incoming image vector.
-        pad_idx: index of the padding token (ignored by the loss).
-        sos_idx / eos_idx: special token indices used by the decoder.
-        max_len: default generation length.
-    """
 
     def __init__(
         self,
@@ -71,9 +51,8 @@ class CaptionDecoder(nn.Module):
         self.output = nn.Linear(self.hidden_dim, self.vocab_size)
 
     def initial_state(self, image_feature: torch.Tensor):
-        """Project the image vector into the LSTM's initial ``(h0, c0)``."""
-        projected = self.image_projection(image_feature)  # [B, H]
-        h0 = projected.unsqueeze(0)  # [1, B, H]
+        projected = self.image_projection(image_feature)  
+        h0 = projected.unsqueeze(0)  
         c0 = torch.zeros_like(h0)
         if self.num_layers > 1:
             h0 = h0.repeat(self.num_layers, 1, 1)
@@ -81,15 +60,7 @@ class CaptionDecoder(nn.Module):
         return h0.contiguous(), c0.contiguous()
 
     def forward(self, image_feature: torch.Tensor, tokens: torch.Tensor) -> torch.Tensor:
-        """Teacher-forced forward pass.
 
-        Args:
-            image_feature: ``[B, D]`` image vectors.
-            tokens: ``[B, T]`` input tokens (starting with ``<sos>``).
-
-        Returns:
-            ``[B, T, vocab_size]`` logits.
-        """
         h0, c0 = self.initial_state(image_feature)
         embedded = self.embedding(tokens)
         outputs, _ = self.lstm(embedded, (h0, c0))
@@ -103,19 +74,7 @@ class CaptionDecoder(nn.Module):
         beam_size: int = 1,
         length_norm_alpha: float = 1.0,
     ) -> torch.Tensor:
-        """Decode captions (greedy by default, beam search on request).
 
-        Args:
-            image_feature: ``[B, D]`` image vectors.
-            max_len: maximum generated length.
-            beam_size: 1 = greedy decoding (ADR-0018), > 1 = beam search.
-            length_norm_alpha: the beam score is divided by
-                ``length ** length_norm_alpha`` (0 = no normalisation,
-                1 = average log-probability per token).
-
-        Returns:
-            ``[B, T]`` generated token ids (without the initial ``<sos>``).
-        """
         if int(beam_size) <= 1:
             return self._greedy_generate(image_feature, max_len=max_len)
         return self._beam_generate(
@@ -131,15 +90,7 @@ class CaptionDecoder(nn.Module):
         image_feature: torch.Tensor,
         max_len: Optional[int] = None,
     ) -> torch.Tensor:
-        """Greedy decoding (ADR-0018).
 
-        Args:
-            image_feature: ``[B, D]`` image vectors.
-            max_len: maximum generated length.
-
-        Returns:
-            ``[B, T]`` generated token ids (without the initial ``<sos>``).
-        """
         max_len = int(max_len or self.max_len)
         self.eval()
         h0, c0 = self.initial_state(image_feature)
@@ -178,30 +129,13 @@ class CaptionDecoder(nn.Module):
         beam_size: int = 5,
         length_norm_alpha: float = 1.0,
     ) -> torch.Tensor:
-        """Batched beam search.
 
-        The score of a hypothesis is the sum of its token log-probabilities,
-        divided by ``length ** length_norm_alpha`` (the usual length
-        normalisation; ``alpha = 1`` is the average log-probability per
-        token). Hypotheses that emit ``<eos>`` leave the beam and compete in
-        the final choice.
-
-        Args:
-            image_feature: ``[B, D]`` image vectors.
-            max_len: maximum generated length.
-            beam_size: number of hypotheses kept per image.
-            length_norm_alpha: exponent of the length normalisation.
-
-        Returns:
-            ``[B, T]`` generated token ids (without the initial ``<sos>``).
-        """
         max_len = int(max_len or self.max_len)
         self.eval()
         batch_size, feature_dim = image_feature.shape
         device = image_feature.device
         vocab_size = self.vocab_size
 
-        # One image -> `beam_size` hypotheses.
         features = (
             image_feature.unsqueeze(1)
             .expand(batch_size, beam_size, feature_dim)
@@ -220,7 +154,6 @@ class CaptionDecoder(nn.Module):
         scores = torch.full((batch_size, beam_size), float("-inf"), device=device)
         scores[:, 0] = 0.0
 
-        # The best finished hypothesis per image (padded to `max_len`).
         best_scores = torch.full((batch_size,), float("-inf"), device=device)
         best_sequences = torch.full(
             (batch_size, max_len), self.pad_idx, dtype=torch.long, device=device
@@ -234,14 +167,13 @@ class CaptionDecoder(nn.Module):
             log_probs = torch.log_softmax(logits.float(), dim=-1).view(
                 batch_size, beam_size, vocab_size
             )
-            candidates = scores.unsqueeze(2) + log_probs  # [B, K, V]
+            candidates = scores.unsqueeze(2) + log_probs  
             flat = candidates.view(batch_size, beam_size * vocab_size)
             top_scores, top_idx = flat.topk(2 * beam_size, dim=-1)
             top_beam = torch.div(top_idx, vocab_size, rounding_mode="floor")
             top_token = top_idx % vocab_size
             is_eos = top_token == self.eos_idx
 
-            # Finished hypotheses compete with the normalised score.
             if length_norm_alpha:
                 normalised = top_scores / float(step + 1) ** length_norm_alpha
             else:
@@ -269,17 +201,13 @@ class CaptionDecoder(nn.Module):
                 )
                 best_scores = torch.where(improved, candidate_best, best_scores)
 
-            # The surviving hypotheses (the <eos> ones leave the beam).
             alive_scores = torch.where(
                 is_eos, torch.full_like(top_scores, float("-inf")), top_scores
             )
             new_scores, new_pos = alive_scores.topk(beam_size, dim=-1)
-            # `new_pos` indexes the top-2K candidate list, so the beam and the
-            # token of the survivor have to be gathered from it.
             new_beam = top_beam.gather(1, new_pos)
             new_token = top_token.gather(1, new_pos)
 
-            # Reorder the LSTM state to follow the new beam order.
             flat_beam = (
                 torch.arange(batch_size, device=device).unsqueeze(1) * beam_size + new_beam
             ).reshape(-1)
@@ -295,7 +223,6 @@ class CaptionDecoder(nn.Module):
             if bool((best_scores > float("-inf")).all()):
                 break
 
-        # Images without a finished hypothesis keep their best alive beam.
         alive_best, alive_pos = scores.max(dim=1)
         alive_sequence = sequences.view(batch_size, beam_size, -1)[
             torch.arange(batch_size, device=device), alive_pos
@@ -314,17 +241,11 @@ class CaptionDecoder(nn.Module):
                 best_lengths,
             )
 
-        # The sequences are padded to `max_len`; `_decode_ids` drops the
-        # padding, so the padding is harmless here.
         return best_sequences
 
 
 class CaptionModel(nn.Module):
-    """Frozen encoder + decoder.
 
-    During captioning training only the decoder is trained; the encoder is
-    used to build the embedding cache and to run inference on a new image.
-    """
 
     def __init__(self, encoder: nn.Module, decoder: CaptionDecoder, freeze_encoder: bool = True):
         super().__init__()
@@ -336,7 +257,6 @@ class CaptionModel(nn.Module):
             self.encoder.eval()
 
     def encode_image(self, images: torch.Tensor) -> torch.Tensor:
-        """Pooled image features for a batch of images."""
         with torch.no_grad():
             return self.encoder(images).float()
 
@@ -370,21 +290,7 @@ def build_captioning_model(
     feature_shape: Optional[Sequence[int]] = None,
     verbose: bool = True,
 ) -> nn.Module:
-    """Build the captioning model.
 
-    Args:
-        vocab_size: size of the caption vocabulary.
-        encoder_name: registered encoder name.
-        encoder_feature_dim: width of the pooled encoder output.
-        encoder_kwargs: extra kwargs for ``build_encoder``.
-        checkpoint: M1 checkpoint whose encoder weights are loaded (ADR-0015).
-        decoder_kwargs: extra kwargs for the decoder.
-        decoder_type: ``"lstm"`` (the round-1 decoder, ADR-0016) or
-            ``"lstm_attention"`` (the attention decoder of the improvement
-            round, ADR-0027).
-        feature_shape: ``(channels, height, width)`` of the encoder's feature
-            map; only the attention decoder needs it.
-    """
     from .registry import build_encoder
     from .colorization import load_m1_encoder_weights
 
@@ -404,9 +310,6 @@ def build_captioning_model(
 
     encoder_kwargs = dict(encoder_kwargs or {})
     if encoder_name != "scratch_cnn":
-        # The scratch encoder has no pretrained variant; the others default to
-        # downloading ImageNet weights, which we do not want here (the M1
-        # checkpoint provides the weights instead).
         encoder_kwargs.setdefault("pretrained", False)
     encoder = build_encoder(encoder_name, **encoder_kwargs)
     if checkpoint:

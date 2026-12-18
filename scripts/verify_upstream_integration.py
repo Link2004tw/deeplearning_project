@@ -1,12 +1,3 @@
-#!/usr/bin/env python
-"""Verify that upstream-integration changes preserve published contracts.
-
-This is a local compatibility check, not a replacement for the pytest suite.
-It loads a classification checkpoint strictly into the default residual
-ScratchCNN, then checks that a configurable variant still exposes the four
-feature-map stages used by colorization and attention captioning.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -88,8 +79,6 @@ def main() -> int:
     if len(variant_maps) != 4:
         raise AssertionError("Configurable encoder no longer exposes four feature maps")
 
-    # If the sibling M2 checkpoints exist next to the classification
-    # checkpoint, verify they also load strictly into their stored configs.
     checkpoint_root = args.checkpoint.parent.parent
     caption_path = args.caption_checkpoint or checkpoint_root / "caption_scratch" / "best.pt"
     colorize_path = args.colorize_checkpoint or checkpoint_root / "colorize_scratch" / "best.pt"

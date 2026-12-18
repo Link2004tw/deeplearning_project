@@ -1,20 +1,3 @@
-"""Grad-CAM report for the Milestone 1 encoders (report section 8).
-
-It produces, for every encoder:
-
-* a grid with the **correct** predictions (the most confident ones) and the
-  **wrong** ones (the most confident mistakes), with the heat map of the
-  predicted class and the true label next to them;
-* a **side-by-side comparison** of the two encoders on the same images, so the
-  difference in where they look can be read directly.
-
-The figures are built on the **validation** split: the test split is reserved
-for the final numbers.
-
-Usage:
-    PYTHONPATH=. .venv/bin/python scripts/make_gradcam_report.py
-"""
-
 from __future__ import annotations
 
 import sys
@@ -26,9 +9,9 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.data import build_dataloaders  # noqa: E402
-from src.cli import build_model, load_config  # noqa: E402
-from src.visualization.gradcam_report import (  # noqa: E402
+from src.data import build_dataloaders  
+from src.cli import build_model, load_config  
+from src.visualization.gradcam_report import (  
     compare_models_gradcam,
     generate_gradcam_grid,
 )
@@ -63,7 +46,6 @@ def main() -> int:
         models[name] = (model, target_layer)
         labels.append(name)
         if not labels[:-1]:
-            # The loaders are identical for both configs (same split, seed).
             class_names = meta["class_names"]
             first_val_loader = val_loader
 
@@ -83,8 +65,6 @@ def main() -> int:
             n_correct=4,
             n_wrong=4,
             save_path=str(path),
-            # The report includes the two halves separately: the full 8-row
-            # strip is taller than a printed page.
             save_correct_path=str(out_dir / f"gradcam_{name}_correct.png"),
             save_wrong_path=str(out_dir / f"gradcam_{name}_wrong.png"),
         )

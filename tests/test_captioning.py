@@ -1,5 +1,3 @@
-"""Tests for the captioning pipeline (ADR-0015 through ADR-0020)."""
-
 from __future__ import annotations
 
 import numpy as np
@@ -24,18 +22,12 @@ from src.training.caption_trainer import CaptionTrainer
 from src.visualization.captioning import plot_caption_samples
 
 
-# ---------------------------------------------------------------------------
-# Vocabulary / captions (G5)
-# ---------------------------------------------------------------------------
-
-
 class _FakeRow:
     def __init__(self, description):
         self.description = description
 
 
 class _FakeDataset:
-    """Minimal stand-in for the HF dataset: images + descriptions."""
 
     def __init__(self, descriptions):
         self.descriptions = descriptions
@@ -62,7 +54,7 @@ def test_vocabulary_is_built_from_given_indices_only():
     )
     vocab = build_vocabulary(dataset, [0], min_freq=1)
     assert "alpha" in vocab.stoi
-    assert "gamma" not in vocab.stoi  # only index 0 was used
+    assert "gamma" not in vocab.stoi  
 
 
 def test_pair_dataset_expands_every_caption():
@@ -75,7 +67,6 @@ def test_pair_dataset_expands_every_caption():
     embedding, tokens = pairs[0]
     assert embedding.shape == (8,)
     assert tokens.dtype == torch.long
-    # The encoded sequence starts after <sos> and ends with <eos>.
     assert tokens[-1].item() == vocab.stoi[EOS]
 
 
@@ -101,7 +92,6 @@ def test_image_dataset_yields_one_sample_per_image():
 
 
 def test_trivial_baseline_is_the_most_frequent_training_caption():
-    """The "most frequent caption" baseline anchors the BLEU numbers."""
     from src.evaluation.captioning import (
         evaluate_trivial_baseline,
         most_frequent_caption,
@@ -123,7 +113,6 @@ def test_trivial_baseline_is_the_most_frequent_training_caption():
 
 
 def test_beam_search_is_at_least_as_good_as_greedy_on_the_model_score():
-    """ADR-0026: the beam keeps the most likely hypothesis (greedy is beam=1)."""
     import torch
 
     from src.models.captioning import CaptionDecoder
@@ -141,10 +130,7 @@ def test_beam_search_is_at_least_as_good_as_greedy_on_the_model_score():
     feature = torch.randn(3, 5)
 
     def total_log_prob(sequences):
-        """Log-probability of a token sequence under the decoder.
 
-        The padding after the end of a caption is not part of the sequence.
-        """
         total = torch.zeros(sequences.shape[0])
         for row in range(sequences.shape[0]):
             tokens = [decoder.sos_idx]
@@ -163,8 +149,6 @@ def test_beam_search_is_at_least_as_good_as_greedy_on_the_model_score():
     greedy = decoder.generate(feature, max_len=8, beam_size=1)
     beam = decoder.generate(feature, max_len=8, beam_size=4, length_norm_alpha=0.0)
     assert greedy.shape[0] == beam.shape[0] == 3
-    # Without length normalisation the beam maximises the sequence score, so it
-    # can never be worse than the greedy path.
     for row in range(3):
         greedy_score = float(total_log_prob(greedy[row: row + 1])[0])
         beam_score = float(total_log_prob(beam[row: row + 1])[0])
@@ -172,7 +156,6 @@ def test_beam_search_is_at_least_as_good_as_greedy_on_the_model_score():
 
 
 def test_beam_search_returns_finished_hypotheses():
-    """The beam search must stop at <eos> and return one row per image."""
     import torch
 
     from src.models.captioning import CaptionDecoder
@@ -191,12 +174,10 @@ def test_beam_search_returns_finished_hypotheses():
         out = decoder.generate(feature, max_len=10, beam_size=beam_size)
         assert out.shape[0] == 4
         assert out.shape[1] <= 10
-        # No <eos> inside the returned sequences.
         assert int((out == decoder.eos_idx).sum()) == 0
 
 
 def test_caption_collate_pads_to_the_batch_maximum():
-    """Captions have different lengths; the collate must pad them."""
     from src.data.captioning import caption_collate
 
     batch = [
@@ -206,13 +187,8 @@ def test_caption_collate_pads_to_the_batch_maximum():
     embeddings, tokens = caption_collate(batch)
     assert embeddings.shape == (2, 4)
     assert tokens.shape == (2, 5)
-    assert tokens[0].tolist() == [3, 4, 5, 0, 0]  # right-padded with <pad>
+    assert tokens[0].tolist() == [3, 4, 5, 0, 0]  
     assert tokens[1].tolist() == [3, 4, 5, 6, 7]
-
-
-# ---------------------------------------------------------------------------
-# Model (G5)
-# ---------------------------------------------------------------------------
 
 
 def test_caption_decoder_forward_shape():
@@ -239,7 +215,6 @@ def test_generation_stops_at_eos():
         vocab_size=4, embed_dim=8, hidden_dim=8, image_feature_dim=4, eos_idx=3
     )
     decoder.eval()
-    # Force the model to emit <eos> immediately.
     with torch.no_grad():
         decoder.output.weight.zero_()
         decoder.output.bias.copy_(torch.tensor([0.0, 0.0, 0.0, 10.0]))
@@ -259,11 +234,6 @@ def test_caption_model_freezes_encoder():
     )
     assert all(not p.requires_grad for p in model.encoder.parameters())
     assert all(p.requires_grad for p in model.decoder.parameters())
-
-
-# ---------------------------------------------------------------------------
-# Metrics (G6)
-# ---------------------------------------------------------------------------
 
 
 def test_bleu_is_one_for_exact_match():
@@ -297,7 +267,6 @@ def test_bleu_matches_nltk_reference():
 
 
 def test_rouge_l_hand_computed_value():
-    # "a b c" vs "a x c": LCS = 2, P = 2/3, R = 2/3 -> F1 = 2/3.
     assert rouge_l("a b c", "a x c") == pytest.approx(2.0 / 3.0)
 
 
@@ -318,11 +287,6 @@ def test_decode_ids_uses_vocabulary():
     vocab.build(["a bird"])
     text = _decode_ids([vocab.stoi["a"], vocab.stoi["bird"], vocab.stoi[EOS]], vocab)
     assert text == "a bird"
-
-
-# ---------------------------------------------------------------------------
-# Trainer (G6)
-# ---------------------------------------------------------------------------
 
 
 class _FakeCaptionLoader:
@@ -424,7 +388,6 @@ def test_caption_trainer_selects_lowest_val_loss(tmp_path):
 
 
 def test_caption_trainer_selects_by_the_configured_selection_metric(tmp_path):
-    """ADR-0025: the reported checkpoint follows the reported metric."""
     vocab = Vocabulary(min_freq=1)
     vocab.build(["a bird is brown", "a red bird", "a blue bird"])
     model = build_captioning_model(
@@ -448,7 +411,6 @@ def test_caption_trainer_selects_by_the_configured_selection_metric(tmp_path):
             "lr": 1e-3,
             "scheduler": "none",
             "progress": False,
-            # The early stopping watches the loss, the checkpoint follows BLEU.
             "early_stopping": {"monitor": "val_loss", "mode": "min", "patience": 5},
             "select_metric": {"name": "bleu4", "mode": "max"},
         },
@@ -462,15 +424,12 @@ def test_caption_trainer_selects_by_the_configured_selection_metric(tmp_path):
     )
     assert checkpoint["select_metric"] == "bleu4"
     assert checkpoint["epoch"] == trainer.select_best_epoch
-    # The kept checkpoint is the epoch with the best BLEU-4, not the lowest loss.
     best_bleu = max(history["bleu4"])
     assert checkpoint["metadata"]["bleu4"] == pytest.approx(best_bleu, rel=1e-6)
-    # ... and the early stopping still follows the loss.
     assert trainer.best_metric == pytest.approx(min(history["val_loss"]), rel=1e-6)
 
 
 def test_caption_trainer_falls_back_to_the_monitor_without_generation_metrics(tmp_path):
-    """Without an image loader there is no BLEU - the loss selects the checkpoint."""
     vocab = Vocabulary(min_freq=1)
     vocab.build(["a bird is brown"])
     model = build_captioning_model(
@@ -505,7 +464,6 @@ def test_caption_trainer_falls_back_to_the_monitor_without_generation_metrics(tm
 
 
 def test_length_diagnostics_expose_the_brevity_penalty_and_collapse():
-    """Short or repeated captions must be visible in the reported diagnostics."""
     from src.evaluation.captioning import length_diagnostics
 
     references = [["a bird with a long red tail"]] * 2
@@ -530,7 +488,6 @@ def test_length_diagnostics_expose_the_brevity_penalty_and_collapse():
 
 
 def test_caption_trainer_resumes_from_checkpoint(tmp_path):
-    """An interrupted run continues instead of restarting (see the runner)."""
     vocab = Vocabulary(min_freq=1)
     vocab.build(["a bird is brown", "a red bird"])
     output_dir = tmp_path / "caption"
@@ -567,11 +524,6 @@ def test_caption_trainer_resumes_from_checkpoint(tmp_path):
     assert len(history["train_loss"]) == 2
 
 
-# ---------------------------------------------------------------------------
-# Visualization (G6)
-# ---------------------------------------------------------------------------
-
-
 def test_caption_samples_figure(tmp_path):
     samples = [
         {
@@ -587,7 +539,6 @@ def test_caption_samples_figure(tmp_path):
 
 
 def test_caption_samples_figure_without_images(tmp_path):
-    """The captioning pipeline works on cached embeddings, not on images."""
     samples = [
         {"generated": "a bird", "references": ["a bird is brown"]},
         {"generated": "a red bird", "references": ["a bird is brown"]},

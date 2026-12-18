@@ -1,5 +1,3 @@
-"""Reproducibility and data-contract tests."""
-
 from __future__ import annotations
 
 import random
@@ -15,7 +13,6 @@ from src.data.splits import make_split
 
 
 class _RandomRows(Dataset):
-    """A dataset whose augmentation-style draws expose worker RNG state."""
 
     def __init__(self, size: int):
         self.size = size
@@ -78,7 +75,6 @@ def test_reset_loader_seed_restores_a_sampler_stream():
 
 def test_seed_worker_seeds_python_and_numpy():
     torch.manual_seed(123)
-    # The worker initializer reads the process generator when called directly.
     seed_worker(0)
     first = (random.random(), float(np.random.rand()))
     torch.manual_seed(123)

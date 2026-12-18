@@ -1,5 +1,3 @@
-"""Tests for the configuration a checkpoint carries (src/utils/checkpoint_config.py)."""
-
 from __future__ import annotations
 
 import copy
@@ -30,14 +28,11 @@ def test_merge_prefers_the_stored_model_and_data_sections():
     }
     merged = merge_checkpoint_config(cfg, stored, verbose=False)
 
-    # The architecture and the data come from the checkpoint ...
     assert merged["model"]["decoder_kwargs"]["hidden_dim"] == 256
     assert merged["data"]["image_size"] == 256
     assert merged["generation"]["beam_size"] == 5
     assert merged["run_name"] == "trial_3"
-    # ... everything else stays with the command-line config ...
     assert merged["tracking"]["experiment"] == "cub200-captioning"
-    # ... and the input is not modified.
     assert cfg["model"]["decoder_kwargs"]["hidden_dim"] == 512
     assert cfg["run_name"] == "from_the_file"
 
@@ -75,7 +70,6 @@ def test_checkpoint_config_of_a_file_without_a_config(tmp_path):
 
 
 def test_a_mismatching_checkpoint_gives_a_readable_error():
-    """A wrong config file must not end in a raw PyTorch shape error."""
     import torch
 
     model = torch.nn.Linear(4, 3)
@@ -87,7 +81,6 @@ def test_a_mismatching_checkpoint_gives_a_readable_error():
     message = str(excinfo.value)
     assert "colorize_scratch" in message
     assert "backfill_checkpoint_configs" in message
-    # The original error is kept.
     assert "size mismatch" in message
 
 
@@ -100,12 +93,7 @@ def test_a_matching_checkpoint_is_loaded():
 
 
 def test_the_caption_trainer_stores_the_full_config(tmp_path):
-    """The checkpoint has to describe the *model*, not only the training.
 
-    A tuning trial can change the architecture (the decoder width); the
-    checkpoint therefore carries the whole config, so that an evaluation
-    rebuilds exactly the model that was trained.
-    """
     import torch
 
     from src.data.captions import Vocabulary
@@ -154,7 +142,6 @@ def test_the_caption_trainer_stores_the_full_config(tmp_path):
     assert checkpoint["config"]["model"]["decoder_kwargs"]["hidden_dim"] == 32
     assert checkpoint["config"]["data"]["image_size"] == 224
 
-    # The stored config is merged over the command-line config on evaluate.
     merged = merge_checkpoint_config(
         {"model": {"decoder_kwargs": {"hidden_dim": 512}}, "run_name": "other"},
         checkpoint["config"],
@@ -206,7 +193,6 @@ def test_the_colorization_trainer_stores_the_full_config(tmp_path):
 
 
 def test_a_trainer_without_the_full_config_still_saves_a_config(tmp_path):
-    """Older checkpoints stored only the train section - they still work."""
     import torch
 
     from src.data.captions import Vocabulary
@@ -248,7 +234,6 @@ def test_a_trainer_without_the_full_config_still_saves_a_config(tmp_path):
 
 
 def test_classification_trainer_can_store_the_full_run_config(tmp_path):
-    """A configurable encoder must be recoverable from its checkpoint."""
     import torch
     from torch.utils.data import DataLoader, TensorDataset
 

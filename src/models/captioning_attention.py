@@ -1,30 +1,3 @@
-"""Captioning decoder with spatial attention (improvement round, ADR-0027).
-
-Why a second decoder
---------------------
-The round-1 decoder (ADR-0016) conditions the LSTM on a **single pooled
-vector** - the average of the encoder's last feature map. That vector has to
-carry every visual detail of the bird in 2048 numbers, and the decoder cannot
-ask *where* something is. The literature's answer (Xu et al. 2015, "Show,
-Attend and Tell"; Johnson et al. 2017, "Show, Adapt and Tell") is **spatial
-attention**: the decoder looks at the encoder's feature map and picks the
-regions it needs at every word.
-
-This module adds that decoder as an **opt-in** alternative::
-
-    model:
-      decoder: lstm_attention
-
-The original ``lstm`` decoder (src/models/captioning.py) is not touched, so
-the round-1 checkpoints stay bit-identical and the round-1 results remain
-reproducible (ADR-0027).
-
-The decoder is a *global* soft attention decoder: at every step it computes
-a distribution over the H x W positions of the feature map, and the context
-vector is the weighted sum of the positions. The LSTM sees the previous word
-and the context; the logits come from the joint state.
-"""
-
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -34,21 +7,7 @@ import torch.nn as nn
 
 
 class SpatialAttentionCaptionDecoder(nn.Module):
-    """LSTM decoder with global soft attention over the encoder's feature map.
 
-    Args:
-        vocab_size: size of the token vocabulary.
-        embed_dim: token embedding width.
-        hidden_dim: LSTM hidden width.
-        num_layers: LSTM layers.
-        dropout: dropout on the embedding, the attention and the output layer.
-        feature_dim: number of channels of the encoder's feature map.
-        feature_size: spatial size of the feature map (``(height, width)``).
-        attention_dim: width of the attention space.
-        pad_idx: index of the padding token (ignored by the loss).
-        sos_idx / eos_idx: special token indices used by the decoder.
-        max_len: default generation length.
-    """
 
     def __init__(
         self,
@@ -81,8 +40,6 @@ class SpatialAttentionCaptionDecoder(nn.Module):
         self.embedding = nn.Embedding(
             self.vocab_size, self.embed_dim, padding_idx=self.pad_idx
         )
-        # The encoder's map is projected into the attention space once; the
-        # attention then runs over the K = H * W positions.
         self.feature_projection = nn.Conv2d(
             self.feature_dim, self.attention_dim, kernel_size=1
         )
@@ -98,43 +55,29 @@ class SpatialAttentionCaptionDecoder(nn.Module):
             batch_first=True,
             dropout=dropout if self.num_layers > 1 else 0.0,
         )
-        # Additive (Bahdanau-style) attention.
         self.att_h = nn.Linear(self.hidden_dim, self.attention_dim, bias=False)
         self.att_x = nn.Linear(self.attention_dim, self.attention_dim, bias=False)
         self.att_v = nn.Linear(self.attention_dim, 1, bias=False)
-        # The image also seeds the LSTM's initial state.
         self.init_projection = nn.Linear(self.attention_dim, self.hidden_dim)
         self.combine = nn.Linear(self.hidden_dim + self.attention_dim, self.hidden_dim)
 
         self.dropout = nn.Dropout(dropout)
         self.output = nn.Linear(self.hidden_dim, self.vocab_size)
 
-    # ------------------------------------------------------------------
-    # Features and attention
-    # ------------------------------------------------------------------
-
     def project_features(self, features: torch.Tensor) -> torch.Tensor:
-        """Project the encoder's map into the attention space.
 
-        Args:
-            features: ``[B, C, H, W]`` encoder feature map.
-
-        Returns:
-            ``[B, H * W, attention_dim]`` memory the attention reads from.
-        """
         if features.dim() != 4:
             raise ValueError(
                 "The attention decoder needs a 4D feature map [B, C, H, W]; "
                 f"got shape {tuple(features.shape)}"
             )
-        projected = self.feature_projection(features)  # [B, D, H, W]
-        projected = projected.flatten(2).transpose(1, 2)  # [B, K, D]
+        projected = self.feature_projection(features)  
+        projected = projected.flatten(2).transpose(1, 2)  
         return projected + self.position_embedding[:, : projected.shape[1]]
 
     def initial_state(self, memory: torch.Tensor):
-        """Seed the LSTM with the mean of the projected feature map."""
-        summary = memory.mean(dim=1)  # [B, D]
-        h0 = torch.tanh(self.init_projection(summary)).unsqueeze(0)  # [1, B, H]
+        summary = memory.mean(dim=1)  
+        h0 = torch.tanh(self.init_projection(summary)).unsqueeze(0)  
         c0 = torch.zeros_like(h0)
         if self.num_layers > 1:
             h0 = h0.repeat(self.num_layers, 1, 1)
@@ -147,65 +90,37 @@ class SpatialAttentionCaptionDecoder(nn.Module):
         memory: torch.Tensor,
         chunk_size: int = 8,
     ) -> Tuple[torch.Tensor, torch.Tensor]:
-        """Global soft attention over the feature map.
 
-        Args:
-            hidden: ``[B, H]`` (one step) or ``[B, T, H]`` (teacher forcing).
-            memory: ``[B, K, D]`` projected feature map.
-            chunk_size: how many time steps are attended to at once. The
-                attention score tensor is ``[B, T, K, D]``, so it is built in
-                chunks to keep the memory bounded.
-
-        Returns:
-            ``(context, alpha)`` with ``context`` ``[B, T, D]`` and ``alpha``
-            ``[B, T, K]`` (the attention weights).
-        """
         if hidden.dim() == 2:
-            hidden = hidden.unsqueeze(1)  # [B, 1, H]
+            hidden = hidden.unsqueeze(1)  
         steps = hidden.shape[1]
         contexts = []
         weights = []
         for start in range(0, steps, max(1, int(chunk_size))):
-            hidden_chunk = hidden[:, start : start + chunk_size]  # [B, t, H]
+            hidden_chunk = hidden[:, start : start + chunk_size]  
             scores = self.att_v(
                 torch.tanh(
-                    self.att_h(hidden_chunk).unsqueeze(2)  # [B, t, 1, D]
-                    + self.att_x(memory).unsqueeze(1)  # [B, 1, K, D]
+                    self.att_h(hidden_chunk).unsqueeze(2)  
+                    + self.att_x(memory).unsqueeze(1)  
                 )
-            )  # [B, t, K, 1]
-            alpha = torch.softmax(scores.squeeze(-1), dim=-1)  # [B, t, K]
-            context = torch.bmm(alpha, memory)  # [B, t, D]
+            )  
+            alpha = torch.softmax(scores.squeeze(-1), dim=-1)  
+            context = torch.bmm(alpha, memory)  
             contexts.append(context)
             weights.append(alpha)
         context = torch.cat(contexts, dim=1)
         alpha = torch.cat(weights, dim=1)
         return context, alpha
 
-    # ------------------------------------------------------------------
-    # Training
-    # ------------------------------------------------------------------
-
     def forward(self, features: torch.Tensor, tokens: torch.Tensor) -> torch.Tensor:
-        """Teacher-forced forward pass.
 
-        Args:
-            features: ``[B, C, H, W]`` encoder feature maps.
-            tokens: ``[B, T]`` input tokens (starting with ``<sos>``).
-
-        Returns:
-            ``[B, T, vocab_size]`` logits.
-        """
-        memory = self.project_features(features)  # [B, K, D]
+        memory = self.project_features(features)  
         h0, c0 = self.initial_state(memory)
-        embedded = self.embedding(tokens)  # [B, T, E]
-        outputs, _ = self.lstm(embedded, (h0, c0))  # [B, T, H]
-        context, _ = self.attend(outputs, memory)  # [B, T, D]
+        embedded = self.embedding(tokens)  
+        outputs, _ = self.lstm(embedded, (h0, c0))  
+        context, _ = self.attend(outputs, memory)  
         combined = torch.tanh(self.combine(torch.cat([outputs, context], dim=-1)))
         return self.output(self.dropout(combined))
-
-    # ------------------------------------------------------------------
-    # Inference
-    # ------------------------------------------------------------------
 
     @torch.no_grad()
     def generate(
@@ -215,18 +130,7 @@ class SpatialAttentionCaptionDecoder(nn.Module):
         beam_size: int = 1,
         length_norm_alpha: float = 1.0,
     ) -> torch.Tensor:
-        """Decode captions (greedy by default, beam search on request).
 
-        Args:
-            features: ``[B, C, H, W]`` encoder feature maps.
-            max_len: maximum generated length.
-            beam_size: 1 = greedy decoding, > 1 = beam search (ADR-0026).
-            length_norm_alpha: the beam score is divided by
-                ``length ** length_norm_alpha``.
-
-        Returns:
-            ``[B, T]`` generated token ids (without the initial ``<sos>``).
-        """
         max_len = int(max_len or self.max_len)
         self.eval()
         memory = self.project_features(features)
@@ -243,13 +147,12 @@ class SpatialAttentionCaptionDecoder(nn.Module):
         )
 
     def _step(self, memory: torch.Tensor, tokens: torch.Tensor, state):
-        """One decoding step: the logits and the new LSTM state."""
         h, c = state
         embedded = self.embedding(tokens)
         outputs, (h, c) = self.lstm(embedded, (h, c))
         hidden = outputs[:, -1]
         context, _ = self.attend(hidden, memory)
-        context = context.squeeze(1)  # [B, 1, D] -> [B, D]
+        context = context.squeeze(1)  
         combined = torch.tanh(self.combine(torch.cat([hidden, context], dim=-1)))
         logits = self.output(self.dropout(combined))
         return logits, (h, c)
@@ -262,7 +165,6 @@ class SpatialAttentionCaptionDecoder(nn.Module):
         c0: torch.Tensor,
         max_len: int,
     ) -> torch.Tensor:
-        """Greedy decoding (the fallback when no beam search is requested)."""
         batch_size = memory.shape[0]
         device = memory.device
         state = (h0, c0)
@@ -298,23 +200,16 @@ class SpatialAttentionCaptionDecoder(nn.Module):
         beam_size: int = 5,
         length_norm_alpha: float = 1.0,
     ) -> torch.Tensor:
-        """Batched beam search (same rules as the pooled decoder, ADR-0026).
 
-        The score of a hypothesis is the sum of its token log-probabilities,
-        divided by ``length ** length_norm_alpha``. Hypotheses that emit
-        ``<eos>`` leave the beam and compete in the final choice.
-        """
         batch_size = memory.shape[0]
         device = memory.device
         vocab_size = self.vocab_size
 
-        # One image -> `beam_size` hypotheses.
         memory = (
             memory.unsqueeze(1)
             .expand(batch_size, beam_size, *memory.shape[1:])
             .reshape(batch_size * beam_size, *memory.shape[1:])
         )
-        # The initial state is repeated the same way (image-major order).
         h = h0.unsqueeze(2).expand(-1, -1, beam_size, -1).reshape(
             h0.shape[0], batch_size * beam_size, self.hidden_dim
         )
@@ -330,7 +225,6 @@ class SpatialAttentionCaptionDecoder(nn.Module):
         scores = torch.full((batch_size, beam_size), float("-inf"), device=device)
         scores[:, 0] = 0.0
 
-        # The best finished hypothesis per image (padded to `max_len`).
         best_scores = torch.full((batch_size,), float("-inf"), device=device)
         best_sequences = torch.full(
             (batch_size, max_len), self.pad_idx, dtype=torch.long, device=device
@@ -342,14 +236,13 @@ class SpatialAttentionCaptionDecoder(nn.Module):
             log_probs = torch.log_softmax(logits.float(), dim=-1).view(
                 batch_size, beam_size, vocab_size
             )
-            candidates = scores.unsqueeze(2) + log_probs  # [B, K, V]
+            candidates = scores.unsqueeze(2) + log_probs  
             flat = candidates.view(batch_size, beam_size * vocab_size)
             top_scores, top_idx = flat.topk(2 * beam_size, dim=-1)
             top_beam = torch.div(top_idx, vocab_size, rounding_mode="floor")
             top_token = top_idx % vocab_size
             is_eos = top_token == self.eos_idx
 
-            # Finished hypotheses compete with the normalised score.
             if length_norm_alpha:
                 normalised = top_scores / float(step + 1) ** length_norm_alpha
             else:
@@ -377,17 +270,13 @@ class SpatialAttentionCaptionDecoder(nn.Module):
                 )
                 best_scores = torch.where(improved, candidate_best, best_scores)
 
-            # The surviving hypotheses (the <eos> ones leave the beam).
             alive_scores = torch.where(
                 is_eos, torch.full_like(top_scores, float("-inf")), top_scores
             )
             new_scores, new_pos = alive_scores.topk(beam_size, dim=-1)
-            # `new_pos` indexes the top-2K candidate list, so the beam and the
-            # token of the survivor have to be gathered from it.
             new_beam = top_beam.gather(1, new_pos)
             new_token = top_token.gather(1, new_pos)
 
-            # Reorder the LSTM state to follow the new beam order.
             flat_beam = (
                 torch.arange(batch_size, device=device).unsqueeze(1) * beam_size + new_beam
             ).reshape(-1)
@@ -403,7 +292,6 @@ class SpatialAttentionCaptionDecoder(nn.Module):
             if bool((best_scores > float("-inf")).all()):
                 break
 
-        # Images without a finished hypothesis keep their best alive beam.
         alive_best, alive_pos = scores.max(dim=1)
         alive_sequence = sequences.view(batch_size, beam_size, -1)[
             torch.arange(batch_size, device=device), alive_pos
@@ -426,11 +314,7 @@ class SpatialAttentionCaptionDecoder(nn.Module):
 
 
 class AttentionCaptionModel(nn.Module):
-    """Frozen encoder + attention decoder.
 
-    The encoder produces the **spatial** feature map the decoder attends to;
-    during captioning training only the decoder is trained (ADR-0015).
-    """
 
     def __init__(self, encoder: nn.Module, decoder: SpatialAttentionCaptionDecoder, freeze_encoder: bool = True):
         super().__init__()
@@ -442,7 +326,6 @@ class AttentionCaptionModel(nn.Module):
             self.encoder.eval()
 
     def encode_image(self, images: torch.Tensor) -> torch.Tensor:
-        """Spatial feature maps for a batch of images: ``[B, C, H, W]``."""
         with torch.no_grad():
             maps = self.encoder.feature_maps(images)
             return maps[-1].float()
@@ -476,19 +359,7 @@ def build_attention_captioning_model(
     feature_shape: Optional[Sequence[int]] = None,
     verbose: bool = True,
 ) -> AttentionCaptionModel:
-    """Build the attention captioning model.
 
-    Args:
-        vocab_size: size of the caption vocabulary.
-        encoder_name: registered encoder name.
-        encoder_feature_dim: width of the pooled encoder output (unused by the
-            attention decoder, kept for a common signature).
-        encoder_kwargs: extra kwargs for ``build_encoder``.
-        checkpoint: M1 checkpoint whose encoder weights are loaded (ADR-0015).
-        decoder_kwargs: extra kwargs for ``SpatialAttentionCaptionDecoder``.
-        feature_shape: ``(channels, height, width)`` of the encoder's map.
-        verbose: print a short summary.
-    """
     from .registry import build_encoder
     from .colorization import load_m1_encoder_weights
 

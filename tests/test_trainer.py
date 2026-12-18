@@ -85,7 +85,6 @@ def test_trainer_early_stopping(tmp_path):
 
 
 class ConvBNModel(nn.Module):
-    """Minimal conv + batch-norm model to observe BN running statistics."""
 
     def __init__(self, num_classes=2):
         super().__init__()
@@ -113,11 +112,7 @@ def _bn_trainer(model, tmp_path, **overrides):
 
 
 def test_frozen_batchnorm_keeps_running_stats(tmp_path):
-    """A frozen norm layer must not update statistics during training.
 
-    `.train()` re-enables running-stat updates even when every parameter has
-    `requires_grad=False`; that silently corrupts a pretrained backbone.
-    """
     model = ConvBNModel()
     for module in (model.conv, model.bn):
         for param in module.parameters():
@@ -134,7 +129,6 @@ def test_frozen_batchnorm_keeps_running_stats(tmp_path):
 
 
 def test_trainable_batchnorm_keeps_updating_stats(tmp_path):
-    """Unfrozen norms keep their normal training behaviour by default."""
     model = ConvBNModel()
     trainer = _bn_trainer(model, tmp_path)
     running_mean_before = model.bn.running_mean.clone()
@@ -146,7 +140,6 @@ def test_trainable_batchnorm_keeps_updating_stats(tmp_path):
 
 
 def test_freeze_bn_config_freezes_all_norm_stats(tmp_path):
-    """`freeze_bn: true` freezes BN statistics everywhere, not just on frozen params."""
     model = ConvBNModel()
     trainer = _bn_trainer(model, tmp_path, freeze_bn=True)
     running_mean_before = model.bn.running_mean.clone()
@@ -158,11 +151,7 @@ def test_freeze_bn_config_freezes_all_norm_stats(tmp_path):
 
 
 def test_freeze_bn_warns_when_norms_are_still_trainable(tmp_path, capsys):
-    """The dangerous combination (trainable weights + frozen BN stats) must warn.
 
-    This is what collapsed resnet50_reg: features decayed to exactly 0 and the
-    loss pinned at ln(num_classes) within ~150 steps.
-    """
     _bn_trainer(ConvBNModel(), tmp_path, freeze_bn=True)
     out = capsys.readouterr().out
     assert "WARNING" in out
@@ -170,7 +159,6 @@ def test_freeze_bn_warns_when_norms_are_still_trainable(tmp_path, capsys):
 
 
 def test_no_freeze_bn_warning_when_norms_are_frozen(tmp_path, capsys):
-    """A fully frozen backbone + freeze_bn is safe, so it stays silent."""
     model = ConvBNModel()
     for param in model.bn.parameters():
         param.requires_grad = False
@@ -184,7 +172,6 @@ def test_no_freeze_bn_warning_by_default(tmp_path, capsys):
 
 
 def test_frozen_norms_are_left_alone_when_freeze_bn_is_off(tmp_path):
-    """Autofreeze of frozen params alone must not trip the warning either."""
     model = ConvBNModel()
     for param in model.conv.parameters():
         param.requires_grad = False
@@ -196,7 +183,6 @@ def test_frozen_norms_are_left_alone_when_freeze_bn_is_off(tmp_path):
 
 
 def test_warmup_ramps_up_from_below_base_lr(tmp_path):
-    """Warmup must run before each epoch — never starting at the full base lr."""
     model = ConstantModel(num_classes=2)
     loader = make_loader()
     base_lr = 1e-2
@@ -217,10 +203,7 @@ def test_warmup_ramps_up_from_below_base_lr(tmp_path):
 
     lrs = history["lr"]
     assert len(lrs) == 4
-    # Epoch 1 trains at base/warmup, not at base (the previous behaviour).
     assert lrs[0] == pytest.approx(base_lr / 2)
     assert lrs[0] < lrs[1]
-    # Warmup finishes at base, then cosine decays below it.
     assert lrs[1] == pytest.approx(base_lr)
     assert lrs[-1] < base_lr
-

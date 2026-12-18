@@ -1,5 +1,3 @@
-"""Caption cleaning and the train-only word vocabulary."""
-
 from __future__ import annotations
 
 import json
@@ -12,27 +10,20 @@ from typing import Iterable, Optional
 PAD, SOS, EOS, UNK = "<pad>", "<sos>", "<eos>", "<unk>"
 SPECIAL_TOKENS = (PAD, SOS, EOS, UNK)
 
-# Numeric ids of the special tokens. The vocabulary always inserts them in
-# this order, so these ids are valid for any Vocabulary instance. Keep these
-# constants for callers that only have a vocabulary size and no Vocabulary
-# object; new code should prefer ``vocab.pad_idx`` and friends.
 PAD_IDX, SOS_IDX, EOS_IDX, UNK_IDX = 0, 1, 2, 3
 
 
 def split_description(description: str):
-    """Split the description into a list of non-empty stripped lines."""
     return [caption.strip() for caption in description.splitlines() if caption.strip()]
 
 
 def clean_caption(caption: str) -> str:
-    """Lower-case a caption and normalise punctuation and whitespace."""
     caption = caption.lower().replace("'", "")
     caption = re.sub(r"[^a-z0-9 ]", " ", caption)
     return re.sub(r"\s+", " ", caption).strip()
 
 
 def clean_captions(captions: Iterable[str], deduplicate: bool = True):
-    """Clean captions and optionally remove exact duplicates."""
     seen, result = set(), []
     for caption in captions:
         caption = clean_caption(caption)
@@ -47,10 +38,6 @@ def clean_captions(captions: Iterable[str], deduplicate: bool = True):
 
 
 def find_typos(captions, rare_max=2, common_min=20, cutoff=0.85):
-    """
-    Typo = a rare word that looks almost identical to a common word.
-    Returns {typo: correction}. REVIEW this map by eye before using it.
-    """
     counts = Counter(w for c in captions for w in c.split())
     common = [w for w, n in counts.items() if n >= common_min]
     typo_map = {}
@@ -67,11 +54,7 @@ def fix_typos(caption: str, typo_map: dict):
 
 
 class Vocabulary:
-    """Word <-> id mapping. Build it from TRAIN captions only (no leakage).
 
-    The four special tokens always occupy ids 0..3. ``max_size`` limits the
-    number of ordinary tokens, not the total vocabulary size.
-    """
 
     def __init__(self, min_freq: int = 3, max_size: Optional[int] = None):
         min_freq = int(min_freq)
@@ -101,7 +84,6 @@ class Vocabulary:
         return self.stoi[UNK]
 
     def build(self, captions: Iterable[str]):
-        """Add words that meet the frequency and size limits to the vocabulary."""
         counts = Counter(word for caption in captions for word in caption.split())
         for word, count in counts.most_common():
             if count < self.min_freq:
@@ -115,11 +97,7 @@ class Vocabulary:
         return self
 
     def encode(self, caption: str, max_len: Optional[int] = None):
-        """Encode a caption as ``[SOS] + word ids + [EOS]``.
 
-        ``max_len`` is the maximum length of the returned sequence, including
-        both special tokens. Truncation always keeps the final ``EOS`` token.
-        """
         word_ids = [self.stoi.get(word, self.stoi[UNK]) for word in caption.split()]
         ids = [self.stoi[SOS]] + word_ids + [self.stoi[EOS]]
         if max_len is not None:
@@ -131,7 +109,6 @@ class Vocabulary:
         return ids
 
     def decode(self, ids, stop_at_eos: bool = True):
-        """Decode ids to text, removing special tokens."""
         words = []
         for index in ids:
             token = self.itos[int(index)]
@@ -146,7 +123,6 @@ class Vocabulary:
         return len(self.itos)
 
     def save(self, path):
-        """Save a versioned vocabulary file."""
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
@@ -165,7 +141,6 @@ class Vocabulary:
         min_freq: int = 3,
         max_size: Optional[int] = None,
     ) -> "Vocabulary":
-        """Build a validated vocabulary from an existing token list."""
         if not isinstance(itos, list):
             raise ValueError("Vocabulary tokens must be a list")
         if len(itos) < len(SPECIAL_TOKENS):
@@ -183,7 +158,6 @@ class Vocabulary:
 
     @classmethod
     def load(cls, path) -> "Vocabulary":
-        """Load a versioned vocabulary or the legacy plain-list format."""
         with Path(path).open("r", encoding="utf-8") as handle:
             data = json.load(handle)
         if isinstance(data, list):

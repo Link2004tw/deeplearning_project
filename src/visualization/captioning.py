@@ -1,10 +1,3 @@
-"""Visualization for captioning: generated caption next to the references.
-
-Row layout mirrors the colorization figure so the two tasks read the same
-way in the report: image on top, generated caption below it, reference
-captions listed underneath.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -24,21 +17,8 @@ def plot_caption_samples(
     title: Optional[str] = None,
     max_references: int = 3,
 ):
-    """Build the "generated vs reference captions" figure.
 
-    Args:
-        samples: each item is ``{"generated": str, "references": list[str]}``
-            and may carry an ``"image"`` (HWC uint8 array). When no sample
-            has an image the figure is a single row of caption panels - the
-            captioning pipeline works on cached embeddings and does not hold
-            the images themselves.
-        save_path: optional path to save the figure.
-        title: optional figure title.
-        max_references: how many references to show per sample.
 
-    Returns:
-        The matplotlib ``Figure``.
-    """
     count = len(samples)
     if count == 0:
         raise ValueError("plot_caption_samples needs at least one sample")

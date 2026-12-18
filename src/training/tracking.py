@@ -1,5 +1,3 @@
-"""Tracker interface and MLflow implementation."""
-
 import math
 from abc import ABC, abstractmethod
 from typing import Any, Dict, Optional
@@ -21,7 +19,6 @@ def _flatten_params(params: Dict[str, Any], prefix: str = "") -> Dict[str, Any]:
 
 
 class Tracker(ABC):
-    """Base tracker interface."""
 
     @abstractmethod
     def log_params(self, params: Dict[str, Any]) -> None:
@@ -41,7 +38,6 @@ class Tracker(ABC):
 
 
 class MLflowTracker(Tracker):
-    """MLflow implementation with lazy import and nested-parameter flattening."""
 
     def __init__(
         self,
@@ -88,7 +84,6 @@ class MLflowTracker(Tracker):
 
 
 class WandbTracker(Tracker):
-    """Weights & Biases implementation placeholder."""
 
     def __init__(
         self,
@@ -112,7 +107,6 @@ class WandbTracker(Tracker):
 
 
 def get_tracker(backend: str, **kwargs) -> Optional[Tracker]:
-    """Factory function to get a tracker by name."""
     name = str(backend).lower()
     if name in {"", "none", "null"}:
         return None
@@ -127,11 +121,7 @@ def build_tracker_from_config(
     cfg: Dict[str, Any],
     task: str = "classification",
 ) -> Optional[Tracker]:
-    """Build a tracker from a run config's ``tracking:`` section.
 
-    Runs are tagged with their task (``classification``, ``colorization``,
-    ``captioning``) so every MLflow run can be filtered by task (ADR-0023).
-    """
     tracking = cfg.get("tracking", {}) or {}
     backend = tracking.get("backend", "mlflow")
     if str(backend).lower() in {"", "none", "null"}:

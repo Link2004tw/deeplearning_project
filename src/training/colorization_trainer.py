@@ -1,15 +1,3 @@
-"""ColorizationTrainer: standalone training loop for colorization (ADR-0012).
-
-Deliberately does **not** reuse or edit the M1 ``Trainer`` (which is
-classification-hardcoded: ``CrossEntropyLoss``, accuracy/F1). It copies the
-machinery colorization needs - discriminative learning rates, warmup + cosine
-schedule, AMP, gradient accumulation, early stopping, checkpointing and
-tracking - and swaps in the colorization loss and metrics.
-
-Loss: class-rebalanced L1 on scaled ``ab`` (ADR-0013).
-Checkpoint selection: max validation PSNR (ADR-0014).
-"""
-
 from __future__ import annotations
 
 import math
@@ -29,7 +17,6 @@ from src.training.scheduler_utils import restore_scheduler_progress
 
 
 class _LinearWarmupScheduler:
-    """Linearly warm up each param group's lr from 0 to base_lr."""
 
     def __init__(self, optimizer: torch.optim.Optimizer, base_lrs: List[float], warmup_epochs: int):
         self.optimizer = optimizer
@@ -48,7 +35,6 @@ class _LinearWarmupScheduler:
 
 
 class ColorizationTrainer:
-    """Training loop with validation, scheduling, early stopping, checkpointing."""
 
     def __init__(
         self,
@@ -67,8 +53,6 @@ class ColorizationTrainer:
         self.train_loader = train_loader
         self.val_loader = val_loader
         self.cfg = dict(cfg)
-        # The *full* config (model, data) is stored in the checkpoint: it is
-        # the authoritative description of the model.
         self.full_config = dict(full_config) if full_config else None
         self.tracker = tracker
         self.metadata = dict(metadata or {})
@@ -107,9 +91,6 @@ class ColorizationTrainer:
         self.grad_accum_steps = int(self.cfg.get("gradient_accumulation_steps", 1))
         self.artifact_every = int(self.cfg.get("artifact_every", 0))
         self.compute_ssim = bool(self.cfg.get("compute_ssim", True))
-        # Frozen norms keep their pretrained statistics (see norm_utils.py).
-        # `freeze_bn: true` additionally freezes the statistics of every norm
-        # layer - only safe when the backbone itself is frozen.
         self.freeze_bn = bool(self.cfg.get("freeze_bn", False))
 
         self.optimizer = self._build_optimizer()
@@ -134,10 +115,6 @@ class ColorizationTrainer:
             "l1_ab": [],
             "lr": [],
         }
-
-    # ------------------------------------------------------------------
-    # Optimizer / scheduler
-    # ------------------------------------------------------------------
 
     def _build_optimizer(self) -> torch.optim.Optimizer:
         name = str(self.cfg.get("optimizer", "adamw")).lower()
@@ -212,10 +189,6 @@ class ColorizationTrainer:
             return value > self.best_metric + self.min_delta
         return value < self.best_metric - self.min_delta
 
-    # ------------------------------------------------------------------
-    # Epochs
-    # ------------------------------------------------------------------
-
     def _criterion(self, pred_ab: torch.Tensor, target_ab: torch.Tensor) -> torch.Tensor:
         if self.ab_weights is not None:
             return rebalanced_l1_loss(
@@ -225,10 +198,6 @@ class ColorizationTrainer:
 
     def _train_epoch(self, epoch: int) -> Dict[str, float]:
         self.model.train()
-        # Frozen norms keep their pretrained statistics: our encoder consumes a
-        # single lightness channel, so letting a frozen backbone's BatchNorm
-        # adapt to that distribution destroys the pretrained features (measured:
-        # PSNR 19.54 -> 11.27 dB over one epoch, see src/training/norm_utils.py).
         set_frozen_norms_eval(self.model, freeze_bn=self.freeze_bn)
 
         total_loss = 0.0
@@ -249,7 +218,6 @@ class ColorizationTrainer:
             with torch.autocast(device_type=self.device.type, enabled=self.use_amp):
                 pred_ab = self.model(lightness)
                 loss = self._criterion(pred_ab, ab)
-                # Scale for gradient accumulation (same convention as M1).
                 loss = loss / self.grad_accum_steps
 
             loss_value = float(loss.detach().item()) * self.grad_accum_steps
@@ -279,8 +247,6 @@ class ColorizationTrainer:
             total_samples += batch_size
             progress.set_postfix(loss=f"{total_loss/max(total_samples,1):.4f}")
 
-        # Flush a partial accumulation window so no accumulated gradient is
-        # silently dropped (mirrors the M1 trainer).
         if self.grad_accum_steps > 1 and total_samples > 0:
             if self.scaler is not None:
                 if self.grad_clip > 0:
@@ -338,10 +304,6 @@ class ColorizationTrainer:
             "ssim": (ssim_sum / total_samples) if self.compute_ssim else float("nan"),
             "l1_ab": l1_sum / total_samples,
         }
-
-    # ------------------------------------------------------------------
-    # Checkpoints / artifacts
-    # ------------------------------------------------------------------
 
     def _checkpoint_payload(self, epoch: int, val_metrics: Dict[str, float]) -> Dict[str, Any]:
         return {
@@ -401,19 +363,8 @@ class ColorizationTrainer:
             self.tracker.log_artifact(str(path))
         return path
 
-    # ------------------------------------------------------------------
-    # Fit
-    # ------------------------------------------------------------------
-
     def fit(self, resume_from: Optional[str] = None) -> Dict[str, List[float]]:
-        """Train for ``epochs`` epochs; returns the history dict.
 
-        Args:
-            resume_from: optional path to a ``last.pt`` checkpoint. The model,
-                optimizer and scheduler state are restored and training
-                continues with the next epoch. This keeps a long run alive
-                across interruptions instead of restarting from scratch.
-        """
         self.output_dir.mkdir(parents=True, exist_ok=True)
         start_epoch = 1
 
@@ -427,9 +378,6 @@ class ColorizationTrainer:
                 if checkpoint.get("optimizer_state_dict"):
                     self.optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
                 if self.scheduler is not None and checkpoint.get("scheduler_state_dict"):
-                    # Only the progress is restored: the shape of the schedule
-                    # (T_max, eta_min, ...) stays under the control of this
-                    # run's config (see src/training/scheduler_utils.py).
                     restore_scheduler_progress(
                         self.scheduler, checkpoint["scheduler_state_dict"]
                     )
@@ -450,8 +398,6 @@ class ColorizationTrainer:
                 print(f"Resume checkpoint not found ({checkpoint_path}), starting fresh.")
 
         for epoch in range(start_epoch, self.epochs + 1):
-            # Warmup runs *before* the epoch it applies to, so epoch 1 trains
-            # at base_lr / warmup_epochs instead of at zero (mirrors M1).
             in_warmup = (
                 self._warmup_scheduler is not None and epoch <= self.warmup_epochs
             )

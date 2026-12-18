@@ -1,14 +1,3 @@
-"""Rebuild the training-curve figures of a finished run from its checkpoint.
-
-The pipelines write ``<run>_curves.png`` during training, but the runs that
-were finished before the curve feature existed have no such file (the
-per-epoch history is stored in the checkpoint metadata, so the figures can
-always be rebuilt).
-
-Usage:
-    PYTHONPATH=. .venv/bin/python scripts/rebuild_curves.py [run ...]
-"""
-
 from __future__ import annotations
 
 import sys
@@ -19,9 +8,8 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.visualization.plots import plot_task_curves  # noqa: E402
+from src.visualization.plots import plot_task_curves  
 
-# run name -> (checkpoint, metric key, metric label)
 RUNS = {
     "colorize_scratch": (
         "outputs/checkpoints/colorize_scratch/best.pt",

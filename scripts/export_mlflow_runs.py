@@ -1,20 +1,3 @@
-"""Export the MLflow runs of the three experiments (report section 6).
-
-The requirement asks for "screenshots/exports" of the experiment tracking. A
-screenshot is a picture of a UI, an export is better: it is diffable, it
-survives a new MLflow version and it can be regenerated in one command.
-
-It writes
-
-* ``docs/mlflow_runs.csv`` — one row per run of the three experiments
-  (experiment, run id, name, task tag, the headline metrics, the duration),
-* ``docs/mlflow_runs.md`` — the same content as a Markdown table per
-  experiment, which the report can link to.
-
-Usage:
-    PYTHONPATH=. .venv/bin/python scripts/export_mlflow_runs.py
-"""
-
 from __future__ import annotations
 
 import csv
@@ -32,7 +15,6 @@ EXPERIMENTS = ["cub200-classification", "cub200-colorization", "cub200-captionin
 CSV_PATH = ROOT / "docs" / "mlflow_runs.csv"
 MD_PATH = ROOT / "docs" / "mlflow_runs.md"
 
-# The metric that identifies a run per experiment.
 HEADLINE = {
     "cub200-classification": "val_acc",
     "cub200-colorization": "psnr",
@@ -78,8 +60,6 @@ def main() -> int:
                     ),
                     "headline_metric": headline,
                     "headline_value": f"{value:.4f}" if value is not None else "",
-                    # The searcher logs the search method and the trial id as
-                    # parameters; older runs carry them as tags.
                     "search": tags.get("search") or params.get("search", ""),
                     "trial_id": tags.get("trial_id") or params.get("trial_id", ""),
                 }

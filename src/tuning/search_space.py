@@ -1,5 +1,3 @@
-
-
 from typing import Dict, List, Any, Optional, Union
 from dataclasses import dataclass, field 
 from enum import Enum 
@@ -36,15 +34,7 @@ class SearchSpace:
 
     @staticmethod
     def apply_params(base_cfg: Dict[str, Any], params: Dict[str, Any]) -> Dict[str, Any]:
-        """Apply sampled parameters onto a config.
 
-        A dotted key targets a nested config section: ``"train.lr"`` sets
-        ``cfg["train"]["lr"]`` and ``"model.decoder_kwargs.hidden_dim"`` sets
-        ``cfg["model"]["decoder_kwargs"]["hidden_dim"]``. A plain key sets a
-        top-level entry. This is what lets one search space cover
-        hyper-parameters of several sections (``train.*``, ``data.*``,
-        ``model.*``) without the caller re-implementing the mapping.
-        """
         import copy
 
         result = copy.deepcopy(base_cfg)
@@ -60,7 +50,6 @@ class SearchSpace:
             else:
                 result[key] = value
         return result
-
 
     @classmethod
     def from_yaml(cls, path: str) -> "SearchSpace":
@@ -130,7 +119,7 @@ class SearchSpace:
                     num=int((np.log10(spec.high) - np.log10(spec.low)) / spec.step) + 1
                 ).tolist()
                 param_values.append(values)
-        
+
         configs = []
         for combo in itertools.product(*param_values):
             configs.append(dict(zip(param_names, combo)))
@@ -138,7 +127,6 @@ class SearchSpace:
 
     def sample_config(self, rng: Any) -> Dict[str, Any]:
         import numpy as np 
-
 
         config = {}
         for name, spec in self.params.items():
@@ -153,8 +141,5 @@ class SearchSpace:
                     config[name] = rng.uniform(spec.low, spec.high)
             elif spec.param_type == ParamType.LOG_UNIFORM:
                 config[name] = 10 ** rng.uniform(np.log10(spec.low), np.log10(spec.high))
-            
-        return config 
 
-    
-            
+        return config

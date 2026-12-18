@@ -1,19 +1,3 @@
-"""Collect the validation candidates of a task and pick the winner (ADR-0011).
-
-The **candidates** of a task are
-
-* the two backbone runs (scratch vs. pretrained) and
-* every trial of the grid and the random search,
-
-and they are ranked by their **validation** metric only. The test split is
-not part of this module: it is touched once per task, after the winner is
-known.
-
-Both the selection script (``scripts/select_final_models.py``) and the report
-table builder (``scripts/build_report_tables.py``) use this module, so the
-table in the report and the selected checkpoint cannot disagree.
-"""
-
 from __future__ import annotations
 
 import csv
@@ -22,12 +6,11 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional
 
-ROOT = Path(__file__).resolve().parents[2]  # the project root (src/tuning/..)
+ROOT = Path(__file__).resolve().parents[2]  
 METRICS_DIR = ROOT / "outputs" / "metrics"
 TUNING_DIR = ROOT / "outputs" / "tuning"
 CHECKPOINTS = ROOT / "outputs" / "checkpoints"
 
-# The metric and the candidates of each task.
 TASKS: Dict[str, Dict] = {
     "colorization": {
         "metric": "psnr",
@@ -49,11 +32,6 @@ TASKS: Dict[str, Dict] = {
     },
 }
 
-# The improvement round (ADR-0027): additional candidates that are trained
-# after the first test evaluation and ranked by the same validation metric.
-# They compete with the round-1 candidates, so the winner of the whole study
-# is the best model on the **validation** split - the test split still plays
-# no part in the selection.
 IMPROVEMENT_ROUNDS: Dict[str, List[Dict[str, str]]] = {
     "colorization": [
         {
@@ -84,14 +62,13 @@ IMPROVEMENT_ROUNDS: Dict[str, List[Dict[str, str]]] = {
 
 @dataclass
 class Candidate:
-    """One model that can be selected (validation numbers only)."""
 
     task: str
     label: str
     metric: str
     value: float
     checkpoint: str
-    source: str  # "backbone" | "grid" | "random"
+    source: str  
     params: Dict[str, str] = field(default_factory=dict)
 
     def as_dict(self) -> Dict:
@@ -99,7 +76,6 @@ class Candidate:
 
 
 def load_metrics(name: str, metrics_dir: Path = METRICS_DIR) -> Optional[Dict]:
-    """Load the metrics of a run; the values live under the ``metrics`` key."""
     path = Path(metrics_dir) / f"{name}.json"
     if not path.exists():
         return None
@@ -123,17 +99,7 @@ def collect_candidates(
     include_rounds: bool = True,
     rounds: Optional[List[Dict[str, str]]] = None,
 ) -> List[Candidate]:
-    """All candidates of a task with their validation metric.
 
-    Args:
-        task: ``"colorization"`` or ``"captioning"``.
-        metrics_dir: where the run metrics live.
-        tuning_dir: where the round-1 trial CSVs live.
-        include_rounds: also collect the candidates of the improvement round
-            (ADR-0027).
-        rounds: the improvement rounds to collect; defaults to
-            ``IMPROVEMENT_ROUNDS[task]``.
-    """
     spec = TASKS[task]
     metric = spec["metric"]
     candidates: List[Candidate] = []
@@ -185,7 +151,6 @@ def _collect_trials(
     source: Optional[str] = None,
     label_prefix: Optional[str] = None,
 ) -> List[Candidate]:
-    """The candidates of the grid and the random search in one directory."""
     candidates: List[Candidate] = []
     for method in ("grid", "random"):
         path = Path(tuning_dir) / f"{method}_search_trials.csv"
@@ -216,7 +181,6 @@ def _collect_trials(
 
 
 def select_winner(candidates: List[Candidate], task: str) -> Optional[Candidate]:
-    """The candidate with the best validation metric."""
     if not candidates:
         return None
     higher_is_better = TASKS[task]["higher_is_better"]

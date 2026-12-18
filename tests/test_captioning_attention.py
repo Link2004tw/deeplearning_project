@@ -1,9 +1,3 @@
-"""Tests for the improvement round (ADR-0027).
-
-Covers the attention decoder, the spatial feature cache, the label-smoothing
-knob and the collection of the improvement-round candidates.
-"""
-
 from __future__ import annotations
 
 import csv
@@ -26,11 +20,6 @@ from src.models.captioning_attention import (
 )
 from src.training.caption_trainer import CaptionTrainer
 from src.tuning.selection import collect_candidates
-
-
-# ---------------------------------------------------------------------------
-# Attention decoder
-# ---------------------------------------------------------------------------
 
 
 def _decoder(vocab_size: int = 12, feature_dim: int = 8, size: int = 4) -> SpatialAttentionCaptionDecoder:
@@ -70,7 +59,6 @@ def test_attention_weights_are_a_distribution():
 
 
 def test_attention_context_is_a_convex_combination_of_the_memory():
-    """The context must be a weighted average of the feature map."""
     decoder = _decoder()
     features = torch.randn(2, 8, 4, 4)
     memory = decoder.project_features(features)
@@ -103,7 +91,6 @@ def test_attention_beam_search_returns_finished_hypotheses():
 
 
 def test_attention_beam_is_at_least_as_good_as_greedy():
-    """ADR-0026: without length normalisation the beam maximises the score."""
     torch.manual_seed(0)
     decoder = _decoder()
     decoder.eval()
@@ -178,13 +165,7 @@ def test_attention_model_encodes_spatial_maps():
     assert maps.shape[0] == 2
 
 
-# ---------------------------------------------------------------------------
-# Spatial feature cache
-# ---------------------------------------------------------------------------
-
-
 class _FakeMapEncoder(nn.Module):
-    """Encoder stub that returns a fixed-size feature map."""
 
     def __init__(self, channels: int = 8, size: int = 4):
         super().__init__()
@@ -199,7 +180,6 @@ class _FakeMapEncoder(nn.Module):
 
 
 class _ImageRow(dict):
-    """A dataset row that supports both ``row["image"]`` and ``row.image``."""
 
     def __init__(self, image):
         super().__init__(image=image, description="a bird\n")
@@ -232,7 +212,6 @@ def test_extract_feature_maps_returns_the_spatial_map(tmp_path):
         num_workers=0,
     )
     assert maps.shape == (3, 8, 4, 4)
-    # The cache stores the maps in half precision.
     assert maps.dtype == torch.float16
 
 
@@ -266,11 +245,6 @@ def test_feature_map_cache_is_reused(tmp_path):
     )
     assert from_cache is True
     assert torch.equal(first, second)
-
-
-# ---------------------------------------------------------------------------
-# Label smoothing
-# ---------------------------------------------------------------------------
 
 
 class _FakeLoader:
@@ -349,13 +323,7 @@ def test_label_smoothing_changes_the_loss(tmp_path):
     assert make_trainer(0.1).criterion.label_smoothing == pytest.approx(0.1)
 
 
-# ---------------------------------------------------------------------------
-# Selection of the improvement-round candidates
-# ---------------------------------------------------------------------------
-
-
 def test_improvement_candidates_are_collected(tmp_path):
-    """The candidates of the improvement round compete with the round-1 ones."""
     tuning_dir = tmp_path / "colorization_scratch"
     tuning_dir.mkdir()
     with open(tuning_dir / "grid_search_trials.csv", "w", newline="") as f:
