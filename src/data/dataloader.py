@@ -1,10 +1,3 @@
-"""One deterministic DataLoader factory for all project tasks.
-
-Training augmentation uses Python and NumPy randomness in worker processes.
-This module seeds those generators, seeds the shuffle sampler, and keeps the
-options consistent for classification, colorization and captioning.
-"""
-
 from __future__ import annotations
 
 import random
@@ -16,7 +9,6 @@ from torch.utils.data import DataLoader, Dataset
 
 
 def seed_worker(worker_id: int) -> None:
-    """Seed per-worker Python and NumPy RNGs from the worker base seed."""
     seed = torch.initial_seed() % 2**32
     random.seed(seed)
     np.random.seed(seed)
@@ -32,7 +24,6 @@ def make_loader(
     drop_last: bool = False,
     pin_memory: Optional[bool] = None,
 ) -> DataLoader:
-    """Build a DataLoader with a seeded sampler and reproducible workers."""
     batch_size = int(batch_size)
     num_workers = int(num_workers)
     seed = int(seed)
@@ -60,7 +51,6 @@ def make_loader(
 
 
 def reset_loader_seed(loader: DataLoader, seed: int) -> None:
-    """Reset a DataLoader's sampler RNG without rebuilding its dataset."""
     seed = int(seed)
     if loader.generator is None:
         loader.generator = torch.Generator()

@@ -1,18 +1,3 @@
-"""Select the final model per task from the validation results.
-
-Everything here reads the **validation** numbers only (ADR-0011): the backbone
-comparison runs and the tuning trials. The winner is the configuration with the
-best validation metric; the test split is touched afterwards, once, by
-``scripts/run_final_evaluation.sh``.
-
-The candidates are collected by ``src.tuning.selection`` - the same module
-that fills the candidate table of the report, so the table and the selected
-checkpoint cannot disagree.
-
-Usage:
-    PYTHONPATH=. .venv/bin/python scripts/select_final_models.py
-"""
-
 from __future__ import annotations
 
 import json
@@ -22,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.tuning.selection import TASKS, collect_candidates, select_winner  # noqa: E402
+from src.tuning.selection import TASKS, collect_candidates, select_winner  
 
 SELECTION_PATH = ROOT / "outputs" / "metrics" / "final_selection.json"
 

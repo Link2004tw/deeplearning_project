@@ -1,22 +1,3 @@
-"""Add the full config to the checkpoints that were written before it.
-
-The M2 checkpoints carry the configuration they were trained with, so that an
-evaluation rebuilds exactly the model that was trained (a tuning trial can
-change the architecture). The first M2 runs predate that change: they stored
-only the *train* section, which does not describe the model. Without the
-model section, a checkpoint of the scratch backbone cannot be evaluated with
-the config file of the ResNet50 backbone - the weights would not fit the
-model.
-
-This script fills the missing information into the existing checkpoints. It
-does **not** touch the weights: only the ``config`` entry of the payload is
-written, and it is written from the same files the runs were started with
-(the base config of the run + the parameters of the trial).
-
-Usage:
-    PYTHONPATH=. .venv/bin/python scripts/backfill_checkpoint_configs.py [--dry-run]
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -29,15 +10,14 @@ from typing import Dict, List, Optional
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import torch  # noqa: E402
+import torch  
 
-from src.cli import load_config  # noqa: E402
-from src.tuning.search_space import SearchSpace  # noqa: E402
+from src.cli import load_config  
+from src.tuning.search_space import SearchSpace  
 
 CHECKPOINTS = ROOT / "outputs" / "checkpoints"
 TUNING = ROOT / "outputs" / "tuning"
 
-# The config file of every base run.
 BASE_CONFIGS = {
     "colorize_scratch": "configs/colorization_scratch.yaml",
     "colorize_resnet50": "configs/colorization_resnet50.yaml",
@@ -47,7 +27,6 @@ BASE_CONFIGS = {
 
 
 def _trial_params(task: str, method: str) -> Dict[str, Dict[str, Dict]]:
-    """The parameters of every recorded trial, keyed by the trial id."""
     path = TUNING / task / f"{method}_search_trials.csv"
     if not path.exists():
         return {}
@@ -62,12 +41,7 @@ def _trial_params(task: str, method: str) -> Dict[str, Dict[str, Dict]]:
 
 
 def config_for_run(run_name: str) -> Optional[Dict]:
-    """The config a run was trained with (base config + the trial parameters).
 
-    The name of a tuning trial is ``<base run>_<method>_t<id>``; the base run
-    decides the config file, the method and the id decide the parameters of
-    the trial.
-    """
     base_run = run_name
     trial_params: Dict[str, Dict] = {}
 
@@ -93,7 +67,6 @@ def config_for_run(run_name: str) -> Optional[Dict]:
 
 
 def needs_backfill(state: Dict) -> bool:
-    """Does the payload lack the model section of its config?"""
     stored = state.get("config")
     if not isinstance(stored, dict):
         return True

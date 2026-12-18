@@ -1,20 +1,3 @@
-"""How large is the validation noise of the selection?
-
-The final model is the candidate with the best validation metric. That rule
-only means something if the difference between the candidates is larger than
-the noise of the metric itself. This script measures that noise from the
-per-epoch history that every checkpoint carries:
-
-* **best vs. runner-up** - the gap between the best epoch of a run and its
-  second-best epoch. Two epochs of the *same* run that differ by that much
-  show how much a single run can fluctuate.
-* **the spread of the last epochs** - the standard deviation of the metric
-  over the last ten epochs of the run.
-
-Usage:
-    PYTHONPATH=. .venv/bin/python scripts/selection_noise.py
-"""
-
 from __future__ import annotations
 
 import json
@@ -26,15 +9,14 @@ from typing import Dict, List
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import torch  # noqa: E402
+import torch  
 
-from src.tuning.selection import TASKS, collect_candidates  # noqa: E402
+from src.tuning.selection import TASKS, collect_candidates  
 
 OUTPUT = ROOT / "outputs" / "metrics" / "selection_noise.json"
 
 
 def epoch_history(checkpoint: Path, metric: str) -> List[float]:
-    """The per-epoch values of the metric (from the checkpoint metadata)."""
     if not checkpoint.exists():
         return []
     state = torch.load(checkpoint, map_location="cpu", weights_only=False)

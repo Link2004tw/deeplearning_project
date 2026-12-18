@@ -1,10 +1,3 @@
-"""Captioning metrics: corpus BLEU-1..4 and ROUGE-L (ADR-0020).
-
-BLEU comes from ``nltk`` (the reference implementation, multi-reference,
-smoothed). ROUGE-L is implemented here because it is short enough to verify
-by hand: LCS-based F1 between the hypothesis and the best-matching reference.
-"""
-
 from __future__ import annotations
 
 import math
@@ -16,11 +9,7 @@ from nltk.translate.bleu_score import SmoothingFunction, corpus_bleu
 
 
 def tokenize(caption: str) -> List[str]:
-    """Tokenization used for every metric.
 
-    Matches the training tokenization (``clean_caption``: lowercase, word
-    split), so the numbers reported here are reproducible from the README.
-    """
     return caption.lower().split()
 
 
@@ -28,15 +17,8 @@ def corpus_bleu_scores(
     references: Sequence[Sequence[str]],
     hypotheses: Sequence[str],
 ) -> Dict[str, float]:
-    """Corpus BLEU-1..4 for multi-reference captions.
 
-    Args:
-        references: for each hypothesis, the list of reference token lists.
-        hypotheses: the generated captions (strings).
 
-    Returns:
-        ``{"bleu1", "bleu2", "bleu3", "bleu4"}`` in ``[0, 1]``.
-    """
     if not hypotheses:
         return {"bleu1": 0.0, "bleu2": 0.0, "bleu3": 0.0, "bleu4": 0.0}
     ref_tokens = [[tokenize(r) for r in refs] for refs in references]
@@ -55,14 +37,7 @@ def length_diagnostics(
     references: Sequence[Sequence[str]],
     hypotheses: Sequence[str],
 ) -> Dict[str, float]:
-    """Length and diversity diagnostics for generated captions.
 
-    Corpus BLEU contains a brevity penalty: if the generated captions are
-    shorter than the references, every BLEU score is multiplied by
-    ``exp(1 - ref_len / hyp_len)``. A low unique-caption ratio is the other
-    common failure mode: the decoder emits one safe caption for every image.
-    Both are reported next to BLEU so the score can be interpreted.
-    """
     ref_lengths = []
     for refs in references:
         token_lists = [tokenize(r) for r in refs]
@@ -98,7 +73,6 @@ def length_diagnostics(
 
 
 def _lcs_length(a: Sequence[str], b: Sequence[str]) -> int:
-    """Length of the longest common subsequence (dynamic programming)."""
     if not a or not b:
         return 0
     previous = [0] * (len(b) + 1)
@@ -114,7 +88,6 @@ def _lcs_length(a: Sequence[str], b: Sequence[str]) -> int:
 
 
 def rouge_l(reference: str, hypothesis: str) -> float:
-    """ROUGE-L F1 between one reference and one hypothesis."""
     ref_tokens = tokenize(reference)
     hyp_tokens = tokenize(hypothesis)
     if not ref_tokens or not hyp_tokens:
@@ -128,7 +101,6 @@ def rouge_l(reference: str, hypothesis: str) -> float:
 
 
 def rouge_l_multi(references: Sequence[str], hypothesis: str) -> float:
-    """Best ROUGE-L F1 over all references."""
     if not references:
         return 0.0
     return max(rouge_l(reference, hypothesis) for reference in references)
@@ -144,7 +116,6 @@ def generate_captions(
     beam_size: int = 1,
     length_norm_alpha: float = 1.0,
 ) -> List[str]:
-    """Generate one caption per image in ``image_loader``."""
     model.eval()
     device = torch.device(device)
     generated: List[str] = []
@@ -162,7 +133,6 @@ def generate_captions(
 
 
 def _decode_ids(token_ids: Sequence[int], vocab=None) -> str:
-    """Turn generated ids back into text (special tokens removed)."""
     from src.data.captions import EOS, EOS_IDX, PAD_IDX, SOS_IDX
 
     if vocab is not None:
@@ -189,12 +159,7 @@ def _decode_ids(token_ids: Sequence[int], vocab=None) -> str:
 
 @torch.no_grad()
 def most_frequent_caption(train_references: Sequence[Sequence[str]]) -> str:
-    """The caption that occurs most often in the training split.
 
-    This is the standard trivial captioning baseline (Forbes et al. 2019
-    report it as "Most Frequent"): it says the same thing for every image, so
-    any model that does not beat it has not learned to look at the image.
-    """
     counter: Counter = Counter()
     for references in train_references:
         counter.update(references)
@@ -207,15 +172,8 @@ def evaluate_trivial_baseline(
     references_per_image: Sequence[Sequence[str]],
     baseline_caption: str,
 ) -> Dict[str, float]:
-    """Score the trivial baseline with the same metrics as the model.
 
-    Args:
-        references_per_image: the reference captions of every image.
-        baseline_caption: the caption the baseline predicts for every image.
 
-    Returns:
-        The same keys as :func:`evaluate_captioning`.
-    """
     references = [list(refs) for refs in references_per_image]
     hypotheses = [baseline_caption] * len(references)
     scores = corpus_bleu_scores(references, hypotheses)
@@ -238,21 +196,8 @@ def evaluate_captioning(
     beam_size: int = 1,
     length_norm_alpha: float = 1.0,
 ) -> Dict[str, float]:
-    """Evaluate generated captions against the reference captions.
 
-    Args:
-        model: a ``CaptionModel``.
-        image_loader: yields ``(embedding, image_position)`` batches.
-        references_per_image: for each image, its list of reference captions.
-        vocab: vocabulary (used to decode ids to words).
-        device: torch device.
-        max_len: maximum generated length.
-        beam_size: 1 = greedy decoding, > 1 = beam search.
-        length_norm_alpha: length normalisation of the beam score.
 
-    Returns:
-        ``{"bleu1".."bleu4", "rouge_l", "n_samples", ...}``.
-    """
     device = torch.device(device)
     model.eval()
     generated: List[str] = []

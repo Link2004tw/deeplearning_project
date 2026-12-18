@@ -1,11 +1,3 @@
-"""Visualization for colorization: grayscale | prediction | ground truth grid.
-
-Row layout:
-    row 1 - grayscale input (L)
-    row 2 - model prediction (reconstructed RGB)
-    row 3 - ground truth (reconstructed RGB)
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -22,7 +14,6 @@ from src.data.colorization import scaled_ab_to_rgb
 
 
 def _to_image(tensor: torch.Tensor) -> np.ndarray:
-    """``[C, H, W]`` float tensor in ``[0, 1]`` -> ``[H, W, C]`` uint8-ish."""
     array = tensor.detach().cpu().permute(1, 2, 0).numpy()
     return np.clip(array, 0.0, 1.0)
 
@@ -35,19 +26,8 @@ def plot_colorization_grid(
     save_path: Optional[str] = None,
     title: Optional[str] = None,
 ):
-    """Build the grayscale | prediction | ground-truth figure.
 
-    Args:
-        lightness: ``[B, 1, H, W]`` input lightness.
-        ab_pred: ``[B, 2, H, W]`` predicted scaled ``ab``.
-        ab_gt: ``[B, 2, H, W]`` ground-truth scaled ``ab``.
-        n: number of samples to show.
-        save_path: optional path to save the figure.
-        title: optional figure title.
 
-    Returns:
-        The matplotlib ``Figure``.
-    """
     count = min(int(n), lightness.shape[0])
     if count <= 0:
         raise ValueError("plot_colorization_grid needs at least one sample")

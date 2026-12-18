@@ -1,21 +1,3 @@
-"""CaptionTrainer: standalone training loop for captioning (ADR-0012, ADR-0025).
-
-Like the colorization trainer this does not touch the M1 ``Trainer``; it
-copies only the machinery captioning needs.
-
-Two different metrics play two different roles (ADR-0025):
-
-* the **early stopping** watches the validation cross-entropy - it is smooth
-  and a reliable overfitting signal;
-* the **checkpoint that is kept** (``best.pt``) follows the metric we report,
-  the validation BLEU-4 (``train.select_metric``). The two disagree by up to
-  0.12 BLEU-4 within one run, and a checkpoint selected by the cross-entropy
-  can score *below* the trivial "most frequent caption" baseline.
-
-BLEU-1..4, ROUGE-L and the length statistics are computed on the validation
-set every epoch (generation is cheap because the image embeddings are cached).
-"""
-
 from __future__ import annotations
 
 import math
@@ -34,7 +16,6 @@ from src.training.scheduler_utils import restore_scheduler_progress
 
 
 class _LinearWarmupScheduler:
-    """Linearly warm up each param group's lr from 0 to base_lr."""
 
     def __init__(self, optimizer: torch.optim.Optimizer, base_lrs: List[float], warmup_epochs: int):
         self.optimizer = optimizer
@@ -53,7 +34,6 @@ class _LinearWarmupScheduler:
 
 
 class CaptionTrainer:
-    """Training loop with validation, scheduling, early stopping, checkpointing."""
 
     def __init__(
         self,
@@ -72,9 +52,6 @@ class CaptionTrainer:
         self.train_loader = train_loader
         self.val_loader = val_loader
         self.cfg = dict(cfg)
-        # The *full* config (model, data, generation) is stored in the
-        # checkpoint: it is the authoritative description of the model, and a
-        # tuning trial can change the architecture (the decoder width).
         self.full_config = dict(full_config) if full_config else None
         self.tracker = tracker
         self.metadata = dict(metadata or {})
@@ -100,9 +77,6 @@ class CaptionTrainer:
         self.min_epochs = int(es_cfg.get("min_epochs", 0))
 
         self.pad_idx = int(self.cfg.get("pad_idx", PAD_IDX))
-        # Label smoothing is **off by default**: the round-1 runs stay
-        # bit-for-bit reproducible (ADR-0027). The improvement round switches
-        # it on with ``train.label_smoothing``.
         self.label_smoothing = float(self.cfg.get("label_smoothing", 0.0))
         self.criterion = nn.CrossEntropyLoss(
             ignore_index=self.pad_idx, label_smoothing=self.label_smoothing
@@ -119,7 +93,6 @@ class CaptionTrainer:
         self.grad_accum_steps = int(self.cfg.get("gradient_accumulation_steps", 1))
         self.artifact_every = int(self.cfg.get("artifact_every", 0))
         self.max_len = int(self.cfg.get("max_len", 30))
-        # Decoding: greedy (beam_size = 1) or beam search (ADR-0026).
         self.beam_size = int(self.cfg.get("beam_size", 1))
         self.length_norm_alpha = float(self.cfg.get("length_norm_alpha", 1.0))
 
@@ -138,11 +111,6 @@ class CaptionTrainer:
         self.best_epoch = 0
         self.epochs_without_improvement = 0
 
-        # The checkpoint that is kept as ``best.pt`` can be selected by a
-        # different metric than the one that stops the training (ADR-0025):
-        # the early stopping watches the (smooth) cross-entropy, while the
-        # checkpoint that gets reported should be the best one of the metric
-        # we report (BLEU-4).
         select_cfg = self.cfg.get("select_metric") or {}
         if isinstance(select_cfg, str):
             select_cfg = {"name": select_cfg}
@@ -160,10 +128,6 @@ class CaptionTrainer:
             "rouge_l": [],
             "lr": [],
         }
-
-    # ------------------------------------------------------------------
-    # Optimizer / scheduler
-    # ------------------------------------------------------------------
 
     def _build_optimizer(self) -> torch.optim.Optimizer:
         name = str(self.cfg.get("optimizer", "adamw")).lower()
@@ -216,12 +180,7 @@ class CaptionTrainer:
             return value > self.best_metric + self.min_delta
         return value < self.best_metric - self.min_delta
 
-    # ------------------------------------------------------------------
-    # Batches
-    # ------------------------------------------------------------------
-
     def _prepare_tokens(self, token_ids: torch.Tensor) -> torch.Tensor:
-        """Teacher forcing inputs/labels: ``[sos] + tokens`` -> next token."""
         from src.data.captions import EOS_IDX, SOS_IDX
 
         sos_idx = self.vocab.stoi[SOS] if self.vocab else SOS_IDX
@@ -242,16 +201,9 @@ class CaptionTrainer:
         labels = torch.cat([token_ids, eos], dim=1)
         return inputs, labels
 
-    # ------------------------------------------------------------------
-    # Epochs
-    # ------------------------------------------------------------------
-
     def _train_epoch(self, epoch: int) -> Dict[str, float]:
         self.model.train()
         self.model.decoder.train()
-        # The visual encoder is frozen (ADR-0015): it must stay in eval mode so
-        # its BatchNorm statistics never drift. It is not run during training
-        # (the embeddings are cached), but `model.train()` would still flip it.
         if hasattr(self.model, "encoder"):
             self.model.encoder.eval()
         total_loss = 0.0
@@ -337,7 +289,6 @@ class CaptionTrainer:
         total_tokens = max(total_tokens, 1)
         metrics = {"loss": total_loss / total_tokens}
 
-        # Generation metrics on the validation set (one caption per image).
         if self.image_loader is not None and self.references_per_image is not None:
             metrics.update(self._generation_metrics())
         return metrics
@@ -369,10 +320,6 @@ class CaptionTrainer:
             float(sum(rouge_scores) / len(rouge_scores)) if rouge_scores else 0.0
         )
         return scores
-
-    # ------------------------------------------------------------------
-    # Checkpoints
-    # ------------------------------------------------------------------
 
     def _checkpoint_payload(self, epoch: int, val_metrics: Dict[str, float]) -> Dict[str, Any]:
         return {
@@ -441,17 +388,8 @@ class CaptionTrainer:
             self.tracker.log_artifact(str(path))
         return path
 
-    # ------------------------------------------------------------------
-    # Fit
-    # ------------------------------------------------------------------
-
     def fit(self, resume_from: Optional[str] = None) -> Dict[str, List[float]]:
-        """Train for ``epochs`` epochs; returns the history dict.
 
-        Args:
-            resume_from: optional path to a ``last.pt`` checkpoint; training
-                continues with the next epoch instead of restarting.
-        """
         self.output_dir.mkdir(parents=True, exist_ok=True)
         start_epoch = 1
 
@@ -465,9 +403,6 @@ class CaptionTrainer:
                 if checkpoint.get("optimizer_state_dict"):
                     self.optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
                 if self.scheduler is not None and checkpoint.get("scheduler_state_dict"):
-                    # Only the progress is restored: the shape of the schedule
-                    # (T_max, eta_min, ...) stays under the control of this
-                    # run's config (see src/training/scheduler_utils.py).
                     restore_scheduler_progress(
                         self.scheduler, checkpoint["scheduler_state_dict"]
                     )
@@ -492,7 +427,6 @@ class CaptionTrainer:
                 print(f"Resume checkpoint not found ({checkpoint_path}), starting fresh.")
 
         for epoch in range(start_epoch, self.epochs + 1):
-            # Warmup runs *before* the epoch it applies to (mirrors M1).
             in_warmup = (
                 self._warmup_scheduler is not None and epoch <= self.warmup_epochs
             )
@@ -529,10 +463,6 @@ class CaptionTrainer:
             else:
                 self.epochs_without_improvement += 1
 
-            # "best.pt" follows the *selection* metric, which may differ from
-            # the early-stopping monitor (ADR-0025). When the selection metric
-            # is not available (no image loader -> no BLEU), the monitor is
-            # used instead.
             select_value = val_metrics.get(self.select_name)
             select_fallback = select_value is None or (
                 isinstance(select_value, float) and math.isnan(select_value)

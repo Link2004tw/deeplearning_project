@@ -1,18 +1,3 @@
-"""Captioning data pipeline: frozen encoder features + caption pairs.
-
-Design (ADR-0015, ADR-0017)
-----------------------------
-The visual encoder is frozen, so its pooled output is a constant per image.
-We therefore compute those embeddings **once** and cache them to disk; every
-training and tuning trial then operates on cached vectors, which turns a
-captioning trial from minutes into seconds and makes the full-budget tuning
-protocol (ADR-0002) affordable.
-
-Training samples are every ``(image, caption)`` pair - all 10 captions of
-every training image (ADR-0017). The vocabulary is built from **training
-captions only** (no leakage, ADR-0011).
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -30,13 +15,7 @@ from src.data.splits import make_split
 from src.data.transform import get_test_transform
 
 
-# ---------------------------------------------------------------------------
-# Captions
-# ---------------------------------------------------------------------------
-
-
 def image_captions(row) -> List[str]:
-    """Cleaned captions of one dataset row (one per newline in ``description``)."""
     try:
         description = row["description"]
     except TypeError:
@@ -49,7 +28,6 @@ def build_vocabulary(
     indices: Sequence[int],
     min_freq: int = 3,
 ) -> Vocabulary:
-    """Build the caption vocabulary from the given (training) indices only."""
     captions: List[str] = []
     for index in indices:
         captions.extend(image_captions(hf_dataset[index]))
@@ -58,13 +36,7 @@ def build_vocabulary(
     return vocab
 
 
-# ---------------------------------------------------------------------------
-# Datasets
-# ---------------------------------------------------------------------------
-
-
 class ImageOnlyDataset(Dataset):
-    """Returns transformed images; used to extract encoder embeddings."""
 
     def __init__(self, hf_dataset, indices, transform=None):
         self.data = hf_dataset
@@ -83,15 +55,7 @@ class ImageOnlyDataset(Dataset):
 
 
 class CaptionPairDataset(Dataset):
-    """Yields ``(image_embedding, token_ids)`` for every caption of every image.
 
-    Args:
-        embeddings: ``[N, D]`` tensor, one row per image in ``image_indices``.
-        image_indices: the dataset indices of those images.
-        hf_dataset: the source dataset (for the captions).
-        vocab: caption vocabulary.
-        max_len: maximum token sequence length (truncated).
-    """
 
     def __init__(
         self,
@@ -115,10 +79,6 @@ class CaptionPairDataset(Dataset):
             )
 
     def _encode(self, caption: str) -> List[int]:
-        # ``Vocabulary.encode`` includes both <sos> and <eos>. The dataset
-        # stores the model inputs without <sos> (the trainer adds it), so ask
-        # for one extra slot and remove only <sos>. This keeps the stored
-        # sequence within max_len while preserving the final <eos> marker.
         ids = self.vocab.encode(caption, max_len=self.max_len + 1)[1:]
         return ids
 
@@ -139,11 +99,7 @@ class CaptionPairDataset(Dataset):
 
 
 class CaptionImageDataset(Dataset):
-    """Yields one ``(image_embedding, image_position)`` sample per image.
 
-    Used for generation-based metrics (BLEU/ROUGE-L): one caption is
-    generated per image and scored against all 10 references.
-    """
 
     def __init__(self, embeddings: torch.Tensor, image_indices: Sequence[int]):
         self.embeddings = embeddings
@@ -154,11 +110,6 @@ class CaptionImageDataset(Dataset):
 
     def __getitem__(self, i: int):
         return self.embeddings[i], i
-
-
-# ---------------------------------------------------------------------------
-# Embedding cache
-# ---------------------------------------------------------------------------
 
 
 def _cache_key(
@@ -194,7 +145,6 @@ def extract_embeddings(
     batch_size: int = 32,
     num_workers: int = 2,
 ) -> torch.Tensor:
-    """Run the frozen encoder over a split and return ``[N, D]`` embeddings."""
     encoder.eval()
     encoder.to(device)
     transform = get_test_transform(image_size)
@@ -229,14 +179,7 @@ def extract_feature_maps(
     batch_size: int = 32,
     num_workers: int = 2,
 ) -> torch.Tensor:
-    """Run the frozen encoder over a split and return ``[N, C, H, W]`` maps.
 
-    The attention decoder (ADR-0027) reads the encoder's **spatial** feature
-    map instead of its pooled vector, so the cache has to hold the map. The
-    maps are stored in half precision: the encoder is frozen, so no precision
-    is lost by the decoder's own float32 arithmetic, and the cache stays a
-    quarter of the size it would be in float32.
-    """
     encoder.eval()
     encoder.to(device)
     transform = get_test_transform(image_size)
@@ -276,11 +219,7 @@ def load_or_build_embeddings(
     batch_size: int = 32,
     num_workers: int = 2,
 ) -> Tuple[torch.Tensor, bool]:
-    """Return ``(embeddings, from_cache)`` for a split.
 
-    The cache is keyed by encoder, checkpoint, image size, split and the exact
-    index list, so switching backbone or split can never mix up features.
-    """
     key = _cache_key(encoder_name, checkpoint, image_size, "split", indices)
     path = Path(cache_dir) / f"embeddings_{encoder_name}_{key}.pt"
     if path.exists():
@@ -317,12 +256,7 @@ def _spatial_cache_key(
     split: str,
     indices: Sequence[int],
 ) -> str:
-    """Cache key of the *spatial* feature maps.
 
-    The key carries the kind ("spatial"), so the pooled-vector cache of the
-    round-1 runs and the feature-map cache of the attention runs can never be
-    mixed up.
-    """
     payload = json.dumps(
         {
             "kind": "spatial",
@@ -352,12 +286,7 @@ def load_or_build_feature_maps(
     batch_size: int = 32,
     num_workers: int = 2,
 ) -> Tuple[torch.Tensor, bool]:
-    """Return ``(feature_maps, from_cache)`` for a split.
 
-    The feature maps are the attention decoder's input (ADR-0027); they are
-    cached exactly like the pooled embeddings, so every trial of the attention
-    search reuses one encoder pass.
-    """
     key = _spatial_cache_key(encoder_name, checkpoint, image_size, "split", indices)
     path = Path(cache_dir) / f"featuremaps_{encoder_name}_{key}.pt"
     if path.exists():
@@ -388,12 +317,7 @@ def load_or_build_feature_maps(
 
 
 def caption_collate(batch):
-    """Collate ``(embedding, token_ids)`` samples, padding the token sequences.
 
-    Captions have different lengths, so the default collate cannot stack them.
-    Sequences are padded with ``<pad>`` (index 0) on the right, which the
-    cross-entropy loss ignores (``ignore_index``).
-    """
     embeddings = torch.stack([sample[0] for sample in batch], dim=0)
     token_ids = [sample[1] for sample in batch]
     max_len = max(int(tokens.shape[0]) for tokens in token_ids)
@@ -403,30 +327,9 @@ def caption_collate(batch):
     return embeddings, padded
 
 
-# ---------------------------------------------------------------------------
-# Dataloaders
-# ---------------------------------------------------------------------------
-
-
 def build_captioning_dataloaders(cfg: Dict):
-    """Build train/val/test loaders for captioning.
 
-    Args:
-        cfg: the ``data:`` section of the YAML. Keys: ``root``, ``image_size``,
-            ``batch_size``, ``num_workers``, ``val_split``, ``seed``,
-            ``subset``, ``max_len``, ``min_freq``, ``encoder``,
-            ``encoder_checkpoint``, ``cache_dir``, ``features``.
 
-    Returns:
-        ``(train_loader, val_loader, test_loader, meta)``. Batches are
-        ``(embedding[D], token_ids[T])``. ``meta`` additionally carries the
-        vocabulary, the image-level loaders used for generation metrics and
-        the embedding dimension.
-
-    ``features: spatial`` swaps the pooled embedding for the encoder's
-    feature map, which the attention decoder needs (ADR-0027). The batches
-    are then ``(map[C, H, W], token_ids[T])``.
-    """
     train_data, test_data = load_data(cfg.get("root", "data/cub"))
     size = int(cfg.get("image_size", 224))
     max_len = int(cfg.get("max_len", 30))
@@ -555,8 +458,6 @@ def build_captioning_dataloaders(cfg: Dict):
         "val": [image_captions(train_data[index]) for index in val_idx],
         "test": [image_captions(test_data[index]) for index in range(len(test_data))],
     }
-    # The training captions are needed for the trivial "most frequent caption"
-    # baseline the evaluation reports next to the model.
     train_references = [image_captions(train_data[index]) for index in train_idx]
     feature_shape = (
         tuple(int(v) for v in train_features.shape[1:])

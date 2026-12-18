@@ -1,15 +1,3 @@
-"""U-Net style decoder for colorization (ADR-0004, ADR-0008).
-
-The decoder consumes the encoder's stage feature maps (shallow -> deep) as
-skip connections, upsamples back to the input resolution and predicts the two
-opponent colour channels ``ab``.
-
-Channel counts differ between backbones (ResNet50: 256/512/1024/2048,
-ScratchCNN: 64/128/256/512), so every skip is projected to a common width
-with a 1x1 convolution before concatenation. That keeps one decoder working
-for both backbones and keeps the decoder small enough for a 6 GB GPU.
-"""
-
 from __future__ import annotations
 
 from typing import List, Optional, Sequence, Tuple
@@ -20,7 +8,6 @@ import torch.nn.functional as F
 
 
 class ConvBlock(nn.Module):
-    """Two 3x3 convolutions with batch norm and ReLU."""
 
     def __init__(self, in_channels: int, out_channels: int):
         super().__init__()
@@ -38,7 +25,6 @@ class ConvBlock(nn.Module):
 
 
 class UpBlock(nn.Module):
-    """Upsample, concatenate a projected skip connection, then convolve."""
 
     def __init__(self, in_channels: int, skip_channels: int, out_channels: int):
         super().__init__()
@@ -58,14 +44,7 @@ class UpBlock(nn.Module):
 
 
 class UnetDecoder(nn.Module):
-    """Decoder: stage feature maps -> ``out_channels`` maps at input size.
 
-    Args:
-        skip_channels: channels of each encoder stage, shallow -> deep.
-        out_channels: output channels (2 for ``ab``).
-        base_width: width of the final decoder stage; earlier stages use
-            ``base_width * 2 ** i`` so the deepest stage is the widest.
-    """
 
     def __init__(
         self,
@@ -81,12 +60,9 @@ class UnetDecoder(nn.Module):
         self.base_width = int(base_width)
 
         n_stages = len(self.skip_channels)
-        # Widths indexed by level, shallow (0) -> deep (n-1). The deepest level
-        # is the widest; each up-step halves the width.
         widths = [self.base_width * (2 ** level) for level in range(n_stages)]
 
         self.stem = ConvBlock(self.skip_channels[-1], widths[-1])
-        # One up-block per level transition, deepest transition first.
         self.up_blocks = nn.ModuleList(
             [
                 UpBlock(widths[level], self.skip_channels[level - 1], widths[level - 1])
@@ -104,13 +80,7 @@ class UnetDecoder(nn.Module):
         features: List[torch.Tensor],
         output_size: Optional[Tuple[int, int]] = None,
     ) -> torch.Tensor:
-        """Decode stage maps (shallow -> deep) into an output image.
 
-        Args:
-            features: list of 4D maps, shallow -> deep.
-            output_size: ``(H, W)`` of the final output. Defaults to twice the
-                shallowest feature map's size.
-        """
         if not features:
             raise ValueError("UnetDecoder received no feature maps")
         for f in features:
@@ -122,7 +92,6 @@ class UnetDecoder(nn.Module):
                 )
 
         x = self.stem(features[-1])
-        # Consume skips from deepest to shallowest: features[n-2] first.
         for block, feature in zip(self.up_blocks, reversed(features[:-1])):
             x = block(x, feature)
 

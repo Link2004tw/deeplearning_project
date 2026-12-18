@@ -1,5 +1,3 @@
-"""Dah el tuning module"""
-
 from .search_space import SearchSpace, ParamSpec
 from .grid_search import GridSearcher
 from .random_search import RandomSearcher

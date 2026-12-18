@@ -1,10 +1,3 @@
-"""Colorization pipeline: train / evaluate / predict.
-
-Thin orchestration layer used by the CLI. It contains no model logic - that
-lives in ``src/models``, ``src/data``, ``src/training`` and
-``src/evaluation`` - only the wiring between them (ADR-0021).
-"""
-
 from __future__ import annotations
 
 import json
@@ -68,20 +61,12 @@ def train(
     tracker: Optional[Any] = None,
     resume: bool = False,
 ) -> Dict[str, Any]:
-    """Train a colorization model and evaluate it on the validation split.
 
-    Args:
-        cfg: the run config.
-        device: torch device string.
-        tracker: optional tracker (built from the config when omitted).
-        resume: continue from ``<output_dir>/last.pt`` when it exists.
-    """
     dev = _device(device)
     data_cfg = dict(cfg.get("data", {}) or {})
     data_cfg.setdefault("seed", cfg.get("seed", 42))
     train_cfg = dict(cfg.get("train", {}) or {})
 
-    # Honour the config's seed so two runs of the same config match.
     seed_everything(cfg.get("seed", 42))
 
     train_loader, val_loader, test_loader, meta = build_colorization_dataloaders(data_cfg)
@@ -119,8 +104,6 @@ def train(
         resume_from=str(trainer.output_dir / "last.pt") if resume else None
     )
 
-    # Evaluate the *selected* model: the best checkpoint (max validation PSNR,
-    # ADR-0014), not the weights of the last epoch.
     metrics: Dict[str, Any] = {}
     best_path = Path(trainer.output_dir) / "best.pt"
     if best_path.exists():
@@ -163,7 +146,6 @@ def train(
         title=f"{run_name} - validation samples",
     )
 
-    # Training curves (requirement: train vs. validation curves for every task).
     curves_path = Path("outputs/figures") / f"{run_name}_curves.png"
     plot_task_curves(
         history,
@@ -204,10 +186,7 @@ def evaluate(
     split: str = "test",
     device: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Evaluate a trained colorization checkpoint on a split."""
     dev = _device(device)
-    # The checkpoint knows the model it was trained with (a tuning trial can
-    # change the backbone); the stored config wins over the command-line one.
     state = torch.load(checkpoint, map_location=dev, weights_only=False)
     cfg = merge_checkpoint_config(cfg, state.get("config"))
     data_cfg = dict(cfg.get("data", {}) or {})
@@ -269,11 +248,7 @@ def predict(
     output_path: Optional[str] = None,
     device: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Colorize a single image with a trained checkpoint."""
     dev = _device(device)
-    # The checkpoint stores the model/data config it was trained with (a
-    # tuning trial may change the decoder width or backbone); rebuild from it
-    # so predicting with a tuning-trial checkpoint works with the base YAML.
     state = torch.load(checkpoint, map_location=dev, weights_only=False)
     cfg = merge_checkpoint_config(cfg, state.get("config"))
     data_cfg = dict(cfg.get("data", {}) or {})

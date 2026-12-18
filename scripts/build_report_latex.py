@@ -1,14 +1,3 @@
-#!/usr/bin/env python3
-"""Build the LaTeX report (docs/report.pdf).
-
-This script:
-1. Generates LaTeX table snippets via build_report_tables.py --latex
-2. Runs pdflatex -> bibtex -> pdflatex x2 to produce docs/report.pdf
-
-Usage:
-    PYTHONPATH=. .venv/bin/python scripts/build_report_latex.py
-"""
-
 from __future__ import annotations
 
 import shutil
@@ -34,8 +23,6 @@ def main() -> int:
         print(f"Report source not found: {REPORT_TEX}")
         return 1
 
-    # Step 1: generate LaTeX table snippets, then mirror them next to the tex
-    # (report.tex compiles inside docs/ and \input{}s docs/outputs/tables/)
     print("=== Step 1: Generate LaTeX table snippets ===")
     run([sys.executable, "scripts/build_report_tables.py", "--latex"])
     src_dir = ROOT / "outputs" / "tables"
@@ -46,19 +33,15 @@ def main() -> int:
         shutil.copy2(table, dst_dir / table.name)
     print(f"mirrored {len(tables)} table snippets -> {dst_dir.relative_to(ROOT)}")
 
-    # Step 2: first pdflatex pass
     print("=== Step 2: First pdflatex pass ===")
     run(["pdflatex", "-interaction=nonstopmode", "-halt-on-error", "report.tex"], cwd=ROOT / "docs")
 
-    # Step 3: bibtex for bibliography (using natbib/bibtex, not biber)
     print("=== Step 3: BibTeX (bibliography) ===")
     run(["bibtex", "report"], cwd=ROOT / "docs")
 
-    # Step 4: second pdflatex pass
     print("=== Step 4: Second pdflatex pass ===")
     run(["pdflatex", "-interaction=nonstopmode", "-halt-on-error", "report.tex"], cwd=ROOT / "docs")
 
-    # Step 5: third pdflatex pass (for TOC/cross-refs)
     print("=== Step 5: Third pdflatex pass ===")
     run(["pdflatex", "-interaction=nonstopmode", "-halt-on-error", "report.tex"], cwd=ROOT / "docs")
 

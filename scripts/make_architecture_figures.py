@@ -1,16 +1,3 @@
-#!/usr/bin/env python3
-"""Draw the two architecture diagrams referenced by ``docs/report.tex``.
-
-Writes:
-    docs/figures/colorization_architecture.png
-    docs/figures/captioning_architecture.png
-
-The generated PNGs are committed, so this script only has to be re-run if
-the architecture changes. Run before building the PDF:
-
-    PYTHONPATH=. .venv/bin/python scripts/make_architecture_figures.py
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -24,18 +11,16 @@ from matplotlib.patches import FancyArrowPatch, FancyBboxPatch
 ROOT = Path(__file__).resolve().parents[1]
 OUT_DIR = ROOT / "docs" / "figures"
 
-# palette (soft fills, dark edges)
-ENC = "#dbeafe"   # blue    - encoder blocks
-DEC = "#fde68a"   # amber   - decoder / trainable blocks
-DATA = "#e5e7eb"  # grey    - inputs / intermediate tensors
-OUT = "#bbf7d0"   # green   - outputs
-FROZEN = "#e0e7ff"  # indigo - frozen encoder
+ENC = "#dbeafe"   
+DEC = "#fde68a"   
+DATA = "#e5e7eb"  
+OUT = "#bbf7d0"   
+FROZEN = "#e0e7ff"  
 EDGE = "#374151"
 NOTE = "#4b5563"
 
 
 def box(ax, x, y, w, h, text, fc, fontsize=9, weight="normal"):
-    """Draw a rounded box centred on (x + w/2, y + h/2) and return its rect."""
     ax.add_patch(
         FancyBboxPatch(
             (x, y), w, h,
@@ -59,8 +44,6 @@ def arrow(ax, p1, p2, ls="-", color=EDGE, lw=1.5, rad=0.0):
 
 
 def _canvas(width, height):
-    # Boxes and notes are laid out on a 0-100 grid on both axes; ``figsize``
-    # sets the aspect ratio of the final image.
     fig, ax = plt.subplots(figsize=(width, height))
     ax.set_xlim(0, 100)
     ax.set_ylim(0, 100)
@@ -69,9 +52,8 @@ def _canvas(width, height):
 
 
 def colorization_architecture() -> Path:
-    """Task 2.1: grayscale L -> frozen/partial M1 encoder -> U-Net -> ab."""
     fig, ax = _canvas(13, 5.2)
-    Y, H = 42, 20  # main row
+    Y, H = 42, 20  
 
     box(ax, 1, Y, 11, H, "Grayscale input\n$L$ (1×H×W)", DATA)
     box(ax, 17, Y - 3, 19, H + 6, "M1 encoder\nResNet-50 (M1 weights)\nlayer4 + decoder trained", ENC)
@@ -86,7 +68,6 @@ def colorization_architecture() -> Path:
     arrow(ax, (74.6, Y + H / 2), (76.6, Y + H / 2))
     arrow(ax, (86.6, Y + H / 2), (88.6, Y + H / 2))
 
-    # skip connections: encoder stage feature maps (F1..F4) -> decoder blocks
     enc_x = [19.5, 24.0, 28.5, 33.0]
     dec_x = [43.5, 48.0, 52.5, 57.0]
     for sx, dx in zip(enc_x, dec_x):
@@ -94,7 +75,6 @@ def colorization_architecture() -> Path:
     ax.text(38.0, 6.5, "skip connections: feature maps $F_1 \\ldots F_4$",
             ha="center", va="center", fontsize=8, color=NOTE, style="italic")
 
-    # training / loss note
     ax.text(70.0, 85, "Training target: ground-truth $ab$",
             ha="center", va="center", fontsize=8.5, color=NOTE)
     ax.text(70.0, 76, "loss: class-rebalanced L1 on $ab$",
@@ -109,7 +89,6 @@ def colorization_architecture() -> Path:
 
 
 def captioning_architecture() -> Path:
-    """Task 2.2: frozen M1 encoder -> cached vector -> LSTM -> beam search."""
     fig, ax = _canvas(14, 5.4)
     Y, H = 46, 20
 
@@ -128,7 +107,6 @@ def captioning_architecture() -> Path:
     arrow(ax, (69.6, Y + H / 2), (70.6, Y + H / 2))
     arrow(ax, (82.6, Y + H / 2), (83.6, Y + H / 2))
 
-    # autoregressive loop: predicted token -> embedding -> next LSTM step
     y_loop = 22
     ax.plot([76.5, 76.5], [Y - 0.4, y_loop], color=NOTE, lw=1.3, ls="--")
     ax.plot([76.5, 62.5], [y_loop, y_loop], color=NOTE, lw=1.3, ls="--")

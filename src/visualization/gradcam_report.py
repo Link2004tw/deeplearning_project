@@ -21,13 +21,11 @@ def select_predictions(
     correct_mask = (y_true == y_pred)
     wrong_mask = ~correct_mask
 
-    # Correct: highest confidence
     correct_conf = y_prob[correct_mask].max(axis=1)
     correct_idx = np.where(correct_mask)[0]
     correct_sorted = correct_idx[np.argsort(-correct_conf)]
     selected_correct = correct_sorted[:n_correct]
 
-    # Wrong: highest confidence (most confident mistakes)
     wrong_conf = y_prob[wrong_mask].max(axis=1)
     wrong_idx = np.where(wrong_mask)[0]
     wrong_sorted = wrong_idx[np.argsort(-wrong_conf)]
@@ -48,14 +46,13 @@ def _render_grid_figure(
         denormalize_mean: Tuple[float, float, float],
         denormalize_std: Tuple[float, float, float],
 ) -> plt.Figure:
-    """Draw one n_rows x 3 grid (image, heat map, overlay) for the given rows."""
     n_total = len(selected_idx)
     fig, axes = plt.subplots(n_total, 3, figsize=(12, 4 * n_total))
     if n_total == 1:
         axes = axes.reshape(1, 3)
 
     for row, idx in enumerate(selected_idx):
-        img_tensor = images[idx]  # [C, H, W]
+        img_tensor = images[idx]  
         true_label = y_true[idx]
         pred_label = y_pred[idx]
         confidence = y_prob[idx, pred_label]
@@ -110,7 +107,6 @@ def generate_gradcam_grid(
             probs = torch.softmax(logits, dim=1)
             preds = probs.argmax(dim=1)
 
-
             all_images.append(images.cpu())
             all_labels.append(labels)
             all_preds.append(preds.cpu())
@@ -137,8 +133,6 @@ def generate_gradcam_grid(
         plt.close(fig)
         return fig
 
-    # The split figures (correct rows / wrong rows) are what the report
-    # includes: one 8-row strip is taller than a printed page.
     _save(correct_idx, "correct", save_correct_path)
     _save(wrong_idx, "wrong", save_wrong_path)
 

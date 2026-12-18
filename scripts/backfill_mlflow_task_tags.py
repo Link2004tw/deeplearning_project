@@ -1,13 +1,3 @@
-"""Tag the Milestone 1 classification runs with ``task=classification``.
-
-The M1 runs were tracked before the task tag existed, so the
-``cub200-classification`` experiment has runs without it. The M2 runs all
-carry their tag. This script adds the missing tag (idempotent).
-
-Usage:
-    PYTHONPATH=. .venv/bin/python scripts/backfill_mlflow_task_tags.py
-"""
-
 from __future__ import annotations
 
 import sys

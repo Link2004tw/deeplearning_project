@@ -1,11 +1,3 @@
-"""Diagnostic: how fast is the colorization data pipeline on its own?
-
-Run: PYTHONPATH=. .venv/bin/python scripts/bench_dataloader.py [batch_size] [num_workers]
-
-The `__main__` guard matters: Python 3.14 starts DataLoader workers with
-`forkserver`, which re-imports the parent's __main__ module in the child.
-"""
-
 import sys
 import time
 

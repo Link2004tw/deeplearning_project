@@ -54,7 +54,6 @@ batch_size:
 
 
 def test_apply_params_reaches_nested_sections():
-    """A dotted key must reach every level, not just the first one."""
     base = {
         "train": {"lr": 0.001, "backbone_lr_mult": 0.1},
         "model": {"decoder_kwargs": {"hidden_dim": 512, "embed_dim": 256}},
@@ -68,11 +67,10 @@ def test_apply_params_reaches_nested_sections():
         },
     )
     assert merged["train"]["lr"] == 0.003
-    assert merged["train"]["backbone_lr_mult"] == 0.1  # untouched
+    assert merged["train"]["backbone_lr_mult"] == 0.1  
     assert merged["model"]["decoder_kwargs"]["hidden_dim"] == 256
-    assert merged["model"]["decoder_kwargs"]["embed_dim"] == 256  # untouched
+    assert merged["model"]["decoder_kwargs"]["embed_dim"] == 256  
     assert merged["plain"] == 7
-    # The base config must not be modified.
     assert base["train"]["lr"] == 0.001
     assert base["model"]["decoder_kwargs"]["hidden_dim"] == 512
 
@@ -90,10 +88,9 @@ def test_grid_search_generates_all_combinations():
         "batch_size": ParamSpec(ParamType.CATEGORICAL, values=[32, 64]),
     })
     configs = space.grid_configs()
-    assert len(configs) == 4 * 2  # 4 lr values * 2 batch sizes = 8 combinations
+    assert len(configs) == 4 * 2  
     lrs = [c["lr"] for c in configs]
     batches = [c["batch_size"] for c in configs]
-    # Each lr appears twice (once per batch_size)
     unique_lrs = sorted(set(round(lr, 10) for lr in lrs))
     assert unique_lrs == [0.001, 0.004, 0.007, 0.01]
     assert set(batches) == {32, 64}
@@ -151,11 +148,6 @@ def test_random_searcher_runs(tmp_path):
     assert trainer.call_count == 5
 
 
-# ---------------------------------------------------------------------------
-# Optuna (TPE) searcher: same interface, same CSV schema, crash-safe resume
-# ---------------------------------------------------------------------------
-
-
 def test_optuna_searcher_runs(tmp_path):
     space = SearchSpace({
         "train.lr": ParamSpec(ParamType.LOG_UNIFORM, low=1e-4, high=1e-2),
@@ -183,7 +175,6 @@ def test_optuna_searcher_runs(tmp_path):
     assert len(rows) == 4
     assert all(row["search_type"] == "optuna" for row in rows)
     assert "train.lr" in rows[0]["params"]
-    # The study database is persisted so a restart keeps the TPE history.
     assert (tmp_path / "tuning" / "optuna_study.db").exists()
 
 
@@ -204,8 +195,6 @@ def test_optuna_searcher_skips_trials_that_are_already_recorded(tmp_path):
     )
     assert trainer.call_count == 3
 
-    # A second run of the same search must not train the trials again: the
-    # study (SQLite) and the CSV say they are done.
     second = OptunaSearcher(space, seed=7)
     trainer2 = _M2Trainer()
     results = second.run(
@@ -222,7 +211,7 @@ def test_optuna_searcher_skips_trials_that_are_already_recorded(tmp_path):
 
     with open(output_dir / "optuna_search_trials.csv") as f:
         rows = list(csv.DictReader(f))
-    assert len(rows) == 3  # no duplicated rows
+    assert len(rows) == 3  
 
 
 def test_optuna_searcher_passes_the_trial_id(tmp_path):
@@ -241,7 +230,6 @@ def test_optuna_searcher_passes_the_trial_id(tmp_path):
 
 
 def test_optuna_searcher_reports_failures(tmp_path):
-    """A failed trial is not recorded and the search fails, like the others."""
     space = SearchSpace({
         "train.lr": ParamSpec(ParamType.CATEGORICAL, values=[0.001, 0.01, 0.1]),
     })
@@ -265,7 +253,7 @@ def test_optuna_searcher_reports_failures(tmp_path):
     if csv_path.exists():
         with open(csv_path) as f:
             rows = list(csv.DictReader(f))
-        assert rows == []  # failed trials have no result and are not recorded
+        assert rows == []  
 
 
 def test_compare_searchers(tmp_path):
@@ -288,11 +276,6 @@ def test_compare_searchers(tmp_path):
     assert (tmp_path / "tuning" / "tuning_comparison.json").exists()
 
 
-# ---------------------------------------------------------------------------
-# Restart support: a search that was interrupted does not repeat its trials
-# ---------------------------------------------------------------------------
-
-
 def test_grid_searcher_skips_trials_that_are_already_recorded(tmp_path):
     space = SearchSpace({
         "lr": ParamSpec(ParamType.CATEGORICAL, values=[0.001, 0.01]),
@@ -309,7 +292,6 @@ def test_grid_searcher_skips_trials_that_are_already_recorded(tmp_path):
     )
     assert trainer.call_count == 2
 
-    # A second run of the same search must not train the trials again.
     second = GridSearcher(space)
     trainer2 = _M2Trainer()
     results = second.run(
@@ -326,7 +308,7 @@ def test_grid_searcher_skips_trials_that_are_already_recorded(tmp_path):
 
     with open(output_dir / "grid_search_trials.csv") as f:
         rows = list(csv.DictReader(f))
-    assert len(rows) == 2  # no duplicated rows
+    assert len(rows) == 2  
 
 
 def test_random_searcher_skips_trials_that_are_already_recorded(tmp_path):
@@ -359,14 +341,7 @@ def test_random_searcher_skips_trials_that_are_already_recorded(tmp_path):
     assert len(results) == 3
 
 
-# ---------------------------------------------------------------------------
-# The trial id: a restarted search must not write two trials into the same
-# checkpoint directory
-# ---------------------------------------------------------------------------
-
-
 class _RecordingTrainer:
-    """Records the trial id it was called with."""
 
     def __init__(self):
         self.ids = []
@@ -391,13 +366,11 @@ def test_the_searcher_passes_the_trial_id(tmp_path):
 
 
 def test_a_restarted_search_keeps_the_trial_ids(tmp_path):
-    """The skipped trials do not shift the ids of the remaining ones."""
     space = SearchSpace({
         "train.lr": ParamSpec(ParamType.CATEGORICAL, values=[0.001, 0.01, 0.1]),
     })
     output_dir = tmp_path / "tuning"
 
-    # The first run stops after the first trial (it crashed).
     class _CrashingTrainer:
         def __init__(self):
             self.ids = []
@@ -416,12 +389,8 @@ def test_a_restarted_search_keeps_the_trial_ids(tmp_path):
             output_dir=str(output_dir),
             metric_names=["psnr", "val_loss", "ssim"],
         )
-    # The search continues after a failed trial, but the failed trials are not
-    # recorded: they have no result and must be run again.
     assert crashing.ids == [0, 1, 2]
 
-    # The restarted search skips the recorded trial and continues with the
-    # *same* ids - the checkpoint directories stay stable.
     trainer = _RecordingTrainer()
     GridSearcher(space).run(
         base_cfg={"epochs": 1},
@@ -436,7 +405,7 @@ def test_a_callback_without_a_trial_id_still_works(tmp_path):
     space = SearchSpace({
         "train.lr": ParamSpec(ParamType.CATEGORICAL, values=[0.001, 0.01]),
     })
-    trainer = _M2Trainer()  # __call__(self, cfg)
+    trainer = _M2Trainer()  
     GridSearcher(space).run(
         base_cfg={"epochs": 1},
         build_and_train_fn=trainer,
@@ -447,7 +416,6 @@ def test_a_callback_without_a_trial_id_still_works(tmp_path):
 
 
 def test_a_failed_trial_is_not_recorded_and_the_search_fails(tmp_path):
-    """A failed trial has no result - it must be run again, not counted."""
     space = SearchSpace({
         "train.lr": ParamSpec(ParamType.CATEGORICAL, values=[0.001, 0.01]),
     })
@@ -473,11 +441,6 @@ def test_a_failed_trial_is_not_recorded_and_the_search_fails(tmp_path):
     assert [r["trial_id"] for r in rows] == ["0"]
 
 
-# ---------------------------------------------------------------------------
-# Scheduler state: only the progress of a schedule may be restored
-# ---------------------------------------------------------------------------
-
-
 def test_restore_scheduler_progress_keeps_the_current_schedule_shape():
     import torch
 
@@ -490,16 +453,15 @@ def test_restore_scheduler_progress_keeps_the_current_schedule_shape():
             optimizer, T_max=t_max, eta_min=1e-5
         )
 
-    old = build(1)  # a checkpoint written by a 1-epoch run
+    old = build(1)  
     old.step()
     state = old.state_dict()
 
-    new = build(28)  # the 30-epoch run we resume into
+    new = build(28)  
     restore_scheduler_progress(new, state)
 
     assert new.T_max == 28
     assert new.eta_min == pytest.approx(1e-5)
-    # The progress is restored, so the schedule continues where it stopped.
     assert new.last_epoch == old.last_epoch
 
 
@@ -515,13 +477,7 @@ def test_restore_scheduler_progress_without_a_state_is_a_no_op():
     assert scheduler.T_max == 28
 
 
-# ---------------------------------------------------------------------------
-# M2 generalisation (ADR-0002): task-agnostic metric columns, crash-safe CSVs
-# ---------------------------------------------------------------------------
-
-
 class _M2Trainer:
-    """Returns colorization-style metrics instead of classification metrics."""
 
     def __init__(self):
         self.call_count = 0
@@ -556,12 +512,10 @@ def test_grid_searcher_writes_task_specific_metric_columns(tmp_path):
     assert "psnr" in rows[0]
     assert "val_acc" not in rows[0]
     assert float(rows[0]["psnr"]) > 20.0
-    # The sampled parameters travel with the row.
     assert "train.lr" in rows[0]["params"]
 
 
 def test_random_searcher_persists_every_trial(tmp_path):
-    """Regression: every finished trial must be on disk, not just the last."""
     space = SearchSpace({
         "train.lr": ParamSpec(ParamType.LOG_UNIFORM, low=1e-4, high=1e-2),
     })
@@ -628,8 +582,7 @@ def test_apply_params_targets_nested_sections():
         base, {"train.lr": 0.01, "data.batch_size": 64, "run_name": "x"}
     )
     assert updated["train"]["lr"] == 0.01
-    assert updated["train"]["epochs"] == 10  # untouched
+    assert updated["train"]["epochs"] == 10  
     assert updated["data"]["batch_size"] == 64
     assert updated["run_name"] == "x"
-    # The base config must not be mutated.
     assert base["train"]["lr"] == 0.001

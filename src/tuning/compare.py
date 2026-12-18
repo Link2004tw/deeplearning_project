@@ -11,7 +11,7 @@ import json
 @dataclass
 class TrialResult: 
     trial_id: int 
-    search_type: str # ya grid ya random
+    search_type: str 
     params: Dict[str, Any]
     metrics: Dict[str, float]
 
@@ -24,15 +24,7 @@ class TrialResult:
         }
 
 def load_trials(csv_path: str) -> List[TrialResult]:
-    """Load trials from a searcher CSV.
 
-    The current schema stores the sampled parameters as a JSON blob in a
-    ``params`` column and the task metrics in their own columns, so the same
-    loader works for classification (``val_acc``/``val_f1``), colorization
-    (``psnr``/``val_loss``) and captioning (``bleu4``/``val_loss``). Older
-    CSVs without a ``params`` column are still read by treating every
-    non-fixed column as a parameter.
-    """
     df = pd.read_csv(csv_path)
     trials = []
     fixed = {"trial_id", "search_type", "time_s", "params"}
@@ -101,7 +93,6 @@ def compare_searchers(
     summary["grid"]["best_params"] = grid_df.loc[best_grid_idx, "params"]
     summary["random"]["best_params"] = random_df.loc[best_random_idx, "params"]
 
-    # Save summary JSON
     with open(os.path.join(output_dir, "tuning_comparison.json"), "w") as f:
         json.dump(summary, f, indent=2)
 
@@ -115,10 +106,8 @@ def compare_searchers(
     })
     comparison_df.to_csv(os.path.join(output_dir, "tuning_comparison.csv"), index=False)
 
-    # Plot 1: Best score vs trial number
     fig, axes = plt.subplots(1, 2, figsize=(12, 5))
 
-    # Grid: cumulative best
     grid_cummax = grid_df[metric].cummax()
     axes[0].plot(range(1, len(grid_cummax) + 1), grid_cummax, marker="o", label="Grid", color="tab:blue")
     random_cummax = random_df[metric].cummax()
@@ -129,7 +118,6 @@ def compare_searchers(
     axes[0].legend()
     axes[0].grid(True, alpha=0.3)
 
-    # Plot 2: Score distribution
     axes[1].hist(grid_df[metric], alpha=0.5, label="Grid", bins=10, density=True, color="tab:blue")
     axes[1].hist(random_df[metric], alpha=0.5, label="Random", bins=10, density=True, color="tab:orange")
     axes[1].set_xlabel(metric)
@@ -142,7 +130,6 @@ def compare_searchers(
     fig.savefig(os.path.join(output_dir, "tuning_comparison.png"), dpi=200, bbox_inches="tight")
     plt.close(fig)
 
-    # Plot 3: Parameter importance (for random search - correlation with metric)
     if len(random_df) > 5:
         param_cols = []
         for _, row in random_df.iterrows():
@@ -168,5 +155,3 @@ def compare_searchers(
             plt.close(fig)
 
     return summary
-
-

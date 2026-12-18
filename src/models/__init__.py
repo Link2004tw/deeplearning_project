@@ -1,5 +1,3 @@
-"""Models module: encoders and classifier."""
-
 from .encoder import BaseEncoder
 from .classifier import ImageClassifier
 from .registry import build_encoder, register_encoder

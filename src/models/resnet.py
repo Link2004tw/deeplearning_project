@@ -1,5 +1,3 @@
-"""ResNet encoder wrapper for transfer learning."""
-
 from typing import List, Optional
 
 import torch
@@ -19,14 +17,7 @@ _RESNET_BUILDERS = {
 
 
 def _replace_conv1_channels(conv1: nn.Conv2d, in_channels: int) -> nn.Conv2d:
-    """Replace a 3-channel stem conv with an ``in_channels``-channel one.
 
-    The new weights are the mean of the original weights over the channel
-    dimension (ADR-0005), so a pretrained stem keeps its response to the
-    average colour of the input rather than its response to one arbitrary
-    channel. Used for colorization, where the model consumes a single
-    lightness channel ``L`` instead of RGB.
-    """
     new_conv = nn.Conv2d(
         in_channels,
         conv1.out_channels,
@@ -48,7 +39,6 @@ def _replace_conv1_channels(conv1: nn.Conv2d, in_channels: int) -> nn.Conv2d:
 
 
 class ResNetEncoder(BaseEncoder):
-    """ResNet encoder with optional projection and fine-tuning modes."""
 
     def __init__(
         self,
@@ -120,9 +110,6 @@ class ResNetEncoder(BaseEncoder):
                 for param in stage.parameters():
                     param.requires_grad = True
 
-        # Finer control: unfreeze the last N blocks of the final stage (layer4).
-        # Useful for fine-tuning just the top of the backbone while keeping the
-        # rest frozen. Works on top of any freeze mode (default 0 = no change).
         if self.unfreeze_blocks > 0:
             layer4 = self.backbone.layer4
             n = max(0, min(self.unfreeze_blocks, len(layer4)))
@@ -137,15 +124,7 @@ class ResNetEncoder(BaseEncoder):
         return self.feature_maps(x)[-1]
 
     def feature_maps(self, x: torch.Tensor) -> List[torch.Tensor]:
-        """Stage feature maps, shallow -> deep (ADR-0008).
 
-        Returns the output of layer1..layer4 (post-activation). For a 224px
-        input these are 56x56, 28x28, 14x14 and 7x7 with 256, 512, 1024 and
-        2048 channels respectively.
-
-        ``forward_features`` is kept as a thin wrapper so the M1 pooled-vector
-        path (``forward``) computes exactly what it computed before.
-        """
         x = self.backbone.conv1(x)
         x = self.backbone.bn1(x)
         x = self.backbone.relu(x)
@@ -163,13 +142,7 @@ class ResNetEncoder(BaseEncoder):
         return self.projection(x)
 
     def cam_target_layer(self) -> nn.Module:
-        """Return the last convolutional layer for Grad-CAM.
 
-        ResNet's final residual block (layer4[-1]) is not itself a conv layer.
-        Bottleneck blocks (resnet50/101/152) end with conv3; BasicBlock blocks
-        (resnet18/34) end with conv2. Returning the actual conv layer keeps the
-        Grad-CAM hooks on feature maps from the last conv, as required.
-        """
         last_block = self.backbone.layer4[-1]
         if hasattr(last_block, "conv3"):
             return last_block.conv3

@@ -7,7 +7,6 @@ from src.data.transform import get_test_transform, get_train_transform
 
 
 class CUBDataset(Dataset):
-    """Wraps the HuggingFace dataset; returns (image_tensor, label)."""
 
     def __init__(self, hf_dataset, indices, transform=None):
         self.data = hf_dataset
@@ -26,12 +25,6 @@ class CUBDataset(Dataset):
 
 
 def build_dataloaders(cfg: dict):
-    """
-    cfg = the `data:` section of the YAML. Keys (all optional):
-      root, image_size, batch_size, num_workers, val_split, seed, subset, augmentation
-    Returns: train_loader, val_loader, test_loader, meta
-    meta = {"num_classes": int, "class_names": list[str]}
-    """
     train_data, test_data = load_data(cfg.get("root", "data/cub"))
     size = cfg.get("image_size", 128)
 

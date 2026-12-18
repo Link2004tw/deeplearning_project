@@ -1,5 +1,3 @@
-"""predict_all(model, loader, device) -> (y_true, y_pred, y_prob)."""
-
 from typing import Tuple, Optional
 
 import torch
@@ -11,7 +9,6 @@ import numpy as np
 
 def _tta_logits(model: nn.Module, images: torch.Tensor, device: torch.device,
                 tta_transforms: list) -> torch.Tensor:
-    """Average logits over test-time augmentations."""
     logits_list = []
     with torch.no_grad():
         for tf in tta_transforms:
@@ -30,7 +27,7 @@ def predict_all(model: nn.Module, loader: DataLoader, device: torch.device,
     if tta and tta_transforms is None:
         tta_transforms = [
             lambda x: x,
-            lambda x: torch.flip(x, dims=[3]),  # horizontal flip
+            lambda x: torch.flip(x, dims=[3]),  
         ]
 
     all_labels = []

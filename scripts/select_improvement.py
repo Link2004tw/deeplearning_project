@@ -1,18 +1,3 @@
-"""Rank the candidates of the improvement round on the validation split.
-
-The improvement round (ADR-0027) adds candidates *after* the first test
-evaluation. This script compares them with the round-1 candidates on the
-**validation** split only - the test split plays no part here - and writes
-the comparison to ``outputs/metrics/improvement_round.json``.
-
-The final selection (all candidates, validation only) is done by
-``scripts/select_final_models.py``; this script is the round-level summary
-that the report quotes.
-
-Usage:
-    PYTHONPATH=. .venv/bin/python scripts/select_improvement.py
-"""
-
 from __future__ import annotations
 
 import json
@@ -22,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.tuning.selection import (  # noqa: E402
+from src.tuning.selection import (  
     IMPROVEMENT_ROUNDS,
     TASKS,
     collect_candidates,

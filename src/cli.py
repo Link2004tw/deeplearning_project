@@ -24,7 +24,6 @@ from src.utils.checkpoint_config import load_state_dict, merge_checkpoint_config
 from src.utils.seed import seed_everything
 
 
-
 def load_config(path: str) -> dict:
     with open(path, "r") as f:
         return yaml.safe_load(f)
@@ -40,13 +39,11 @@ def build_model(config: dict, num_classes: int, device: torch.device):
     return model.to(device)
 
 def get_tracker(cfg: dict, task: str = "classification"):
-    """Build the tracker for a run config (see `build_tracker_from_config`)."""
     from src.training.tracking import build_tracker_from_config
 
     return build_tracker_from_config(cfg, task=task)
 
 def _deep_merge(base: dict, override: dict) -> dict:
-    """Recursively merge override into base; override wins on conflicts."""
     result = copy.deepcopy(base)
     for k, v in override.items():
         if isinstance(v, dict) and isinstance(result.get(k), dict):
@@ -58,7 +55,6 @@ def _deep_merge(base: dict, override: dict) -> dict:
 
 def _train_phase(cfg, train_loader, val_loader, test_loader, meta, device,
                  phase_idx, total_phases, prev_checkpoint, resume=False):
-    """Run a single training phase; returns path to its best checkpoint."""
     phase_name = cfg.get("name", f"phase_{phase_idx + 1}")
     print(f"\n=== Phase {phase_idx + 1}/{total_phases}: {phase_name} ===")
 
@@ -103,9 +99,6 @@ def _train_phase(cfg, train_loader, val_loader, test_loader, meta, device,
         history = trainer.fit(resume_from=str(phase_out / "last.pt"))
     else:
         history = trainer.fit()
-    # Close the MLflow run once every epoch/metric/artifact was logged; a
-    # tracker that is not finished stays the active run and would swallow (or
-    # block) the next phase / run.
     if tracker:
         tracker.finish()
 
@@ -148,8 +141,6 @@ def cmd_train(args):
         or (cfg.get("train") or {}).get("init_checkpoint")
     )
     resume = bool(getattr(args, "resume", False))
-    # For multi-phase runs the first phase warm-starts from init_checkpoint,
-    # then each phase warm-starts from the previous phase's best checkpoint.
     checkpoint_path = init_checkpoint if phases else None
 
     if phases:
@@ -165,7 +156,6 @@ def cmd_train(args):
             device, 0, 1, init_checkpoint, resume=resume
         )
 
-    # Final evaluation using the last checkpoint
     model = build_model(cfg, num_classes, device)
     if checkpoint_path and Path(checkpoint_path).exists():
         ckpt = torch.load(checkpoint_path, map_location=device, weights_only=False)
@@ -196,11 +186,7 @@ def _resolve_device(args) -> torch.device:
 
 
 def _data_config_with_seed(cfg: dict) -> dict:
-    """The data section with the top-level config seed filled in.
 
-    ``build_dataloaders`` reads its split/loader seed from the data section;
-    the run configs keep it at the top level, so copy it down explicitly.
-    """
     data_cfg = dict(cfg.get("data", {}) or {})
     data_cfg.setdefault("seed", cfg.get("seed", 42))
     return data_cfg
@@ -282,7 +268,6 @@ def cmd_predict(args):
     model = build_model(cfg, num_classes, device)
     load_state_dict(model, checkpoint, args.checkpoint)
 
-    # Load and preprocess image — same pipeline the model was evaluated with.
     from PIL import Image
 
     from src.data.transform import get_test_transform, denormalize
@@ -310,8 +295,6 @@ def cmd_predict(args):
 
         from src.visualization.gradcam import overlay_heatmap
 
-        # Denormalize the tensor the model actually saw, then go CHW -> HWC
-        # so OpenCV gets an image of the same size as the heatmap.
         img_np = denormalize(img_tensor[0].cpu()).permute(1, 2, 0).numpy()
         overlay = overlay_heatmap(img_np, heatmap)
 
@@ -321,11 +304,7 @@ def cmd_predict(args):
         print(f"Grad-CAM overlay saved to {out_path}")    
 
 def _load_search_space(path: str) -> SearchSpace:
-    """Load a search space from a tuning config.
 
-    The tuning YAML may hold the space under ``search_space:``; a file that
-    only contains the space itself is also accepted.
-    """
     cfg = load_config(path)
     space_cfg = cfg.get("search_space")
     if space_cfg is None:
@@ -335,7 +314,6 @@ def _load_search_space(path: str) -> SearchSpace:
 
 
 def _tuning_base_config(tuning_cfg: dict) -> dict:
-    """Load the base run config of a tuning config and apply its budget."""
     base_cfg = load_config(tuning_cfg["base_config"])
     budget = tuning_cfg.get("budget") or {}
     if budget.get("epochs"):
@@ -346,14 +324,7 @@ def _tuning_base_config(tuning_cfg: dict) -> dict:
 
 
 def best_epoch_metrics(history: dict, monitor: str = "val_acc") -> dict:
-    """The trial score: the metrics of the *best* validation epoch.
 
-    A trial is scored the way the project selects a checkpoint (ADR-0011):
-    by its best validation epoch, not its last one. With early stopping the
-    last epoch lies up to ``patience`` epochs after the best one, so scoring
-    it would penalise exactly the trials that stopped early. ``val_f1`` is
-    taken from the same epoch, so the two numbers describe one checkpoint.
-    """
     values = history.get(monitor) or []
     if not values:
         return {"val_acc": 0.0, "val_f1": 0.0, "best_epoch": 0}
@@ -367,7 +338,6 @@ def best_epoch_metrics(history: dict, monitor: str = "val_acc") -> dict:
 
 
 def cmd_tune(args):
-    """Hyperparameter tuning for classification."""
     cfg = load_config(args.config)
     base_cfg = _tuning_base_config(cfg)
     seed_everything(base_cfg.get("seed", 42))
@@ -381,10 +351,6 @@ def cmd_tune(args):
 
     def build_and_train(trial_cfg, trial_id=0):
         trial_cfg = copy.deepcopy(trial_cfg)
-        # Every trial gets its own run name, checkpoint directory and tracked
-        # run, so the trials cannot overwrite each other. The id is the
-        # position of the trial in the search (not the number of trials that
-        # were run), so a restarted search keeps the directories stable.
         trial_cfg["run_name"] = (
             f"{base_cfg.get('run_name', 'cls')}_{method}_t{trial_id}"
         )
@@ -392,14 +358,8 @@ def cmd_tune(args):
             Path("outputs/checkpoints") / trial_cfg["run_name"]
         )
         trial_cfg.setdefault("tracking", {})["run_name"] = trial_cfg["run_name"]
-        # Every trial starts from the same documented RNG state and the same
-        # training order, so the search compares hyper-parameters rather than
-        # different random streams.
         seed = int(trial_cfg.get("seed", base_cfg.get("seed", 42)))
         seed_everything(seed)
-        # Rebuild the loaders when the search space touches the data section:
-        # the batch size is a DataLoader property, so changing only the config
-        # dict would silently keep the base loader's batch size.
         trial_data = _data_config_with_seed(trial_cfg)
         if trial_data != data_cfg:
             train_loader, val_loader, _, _ = build_dataloaders(trial_data)
@@ -421,9 +381,6 @@ def cmd_tune(args):
                 trial_tracker,
                 full_config=trial_cfg,
             )
-            # A trial that was interrupted continues from its last checkpoint
-            # (the searcher already skips trials that have a CSV row); a trial
-            # that never ran starts from scratch.
             last_ckpt = Path(trial_cfg["train"]["output_dir"]) / "last.pt"
             history = trainer.fit(
                 resume_from=str(last_ckpt) if last_ckpt.exists() else None
@@ -481,7 +438,6 @@ def cmd_tune(args):
 
 
 def cmd_tune_colorization(args):
-    """Hyperparameter tuning for colorization (Task 2.1)."""
     from src.pipelines import colorization as pipeline
 
     cfg = load_config(args.config)
@@ -492,10 +448,6 @@ def cmd_tune_colorization(args):
 
     def build_and_train(trial_cfg, trial_id=0):
         trial_cfg = copy.deepcopy(trial_cfg)
-        # Every trial gets its own run name, checkpoint directory and tracked
-        # run, so the trials cannot overwrite each other. The id is the
-        # position of the trial in the search (not the number of trials that
-        # were run), so a restarted search keeps the directories stable.
         trial_cfg["run_name"] = (
             f"{base_cfg.get('run_name', 'colorize')}_{method}_t{trial_id}"
         )
@@ -503,8 +455,6 @@ def cmd_tune_colorization(args):
             Path("outputs/checkpoints") / trial_cfg["run_name"]
         )
         trial_cfg.setdefault("tracking", {})["run_name"] = trial_cfg["run_name"]
-        # A trial that was interrupted continues from its last checkpoint; a
-        # trial that never ran starts from scratch.
         result = pipeline.train(trial_cfg, device=str(device), resume=True)
         metrics = result["metrics"]
         val_loss = (result["history"].get("val_loss") or [0.0])[-1]
@@ -552,7 +502,6 @@ def cmd_tune_colorization(args):
 
 
 def cmd_tune_captioning(args):
-    """Hyperparameter tuning for captioning (Task 2.2)."""
     from src.pipelines import captioning as pipeline
 
     cfg = load_config(args.config)
@@ -563,10 +512,6 @@ def cmd_tune_captioning(args):
 
     def build_and_train(trial_cfg, trial_id=0):
         trial_cfg = copy.deepcopy(trial_cfg)
-        # Every trial gets its own run name, checkpoint directory and tracked
-        # run, so the trials cannot overwrite each other. The id is the
-        # position of the trial in the search (not the number of trials that
-        # were run), so a restarted search keeps the directories stable.
         trial_cfg["run_name"] = (
             f"{base_cfg.get('run_name', 'caption')}_{method}_t{trial_id}"
         )
@@ -574,8 +519,6 @@ def cmd_tune_captioning(args):
             Path("outputs/checkpoints") / trial_cfg["run_name"]
         )
         trial_cfg.setdefault("tracking", {})["run_name"] = trial_cfg["run_name"]
-        # A trial that was interrupted continues from its last checkpoint; a
-        # trial that never ran starts from scratch.
         result = pipeline.train(trial_cfg, device=str(device), resume=True)
         metrics = result["metrics"]
         val_loss = (result["history"].get("val_loss") or [0.0])[-1]
@@ -623,7 +566,6 @@ def cmd_tune_captioning(args):
 
 
 def _write_tuning_comparison(output_dir: str, metric: str) -> None:
-    """Produce the grid-vs-random comparison when both CSVs exist."""
     from src.tuning.compare import load_trials
 
     grid_path = Path(output_dir) / "grid_search_trials.csv"
@@ -638,7 +580,6 @@ def _write_tuning_comparison(output_dir: str, metric: str) -> None:
 
 
 def cmd_train_colorization(args):
-    """Train a colorization model (Task 2.1)."""
     from src.pipelines import colorization as pipeline
 
     cfg = load_config(args.config)
@@ -652,7 +593,6 @@ def cmd_train_colorization(args):
 
 
 def cmd_evaluate_colorization(args):
-    """Evaluate a colorization checkpoint (Task 2.1)."""
     from src.pipelines import colorization as pipeline
 
     cfg = load_config(args.config)
@@ -665,7 +605,6 @@ def cmd_evaluate_colorization(args):
 
 
 def cmd_predict_colorization(args):
-    """Colorize a single image (Task 2.1)."""
     from src.pipelines import colorization as pipeline
 
     cfg = load_config(args.config)
@@ -682,7 +621,6 @@ def cmd_predict_colorization(args):
 
 
 def cmd_train_captioning(args):
-    """Train the captioning model (Task 2.2)."""
     from src.pipelines import captioning as pipeline
 
     cfg = load_config(args.config)
@@ -696,7 +634,6 @@ def cmd_train_captioning(args):
 
 
 def cmd_evaluate_captioning(args):
-    """Evaluate a captioning checkpoint (Task 2.2)."""
     from src.pipelines import captioning as pipeline
 
     cfg = load_config(args.config)
@@ -709,7 +646,6 @@ def cmd_evaluate_captioning(args):
 
 
 def cmd_predict_captioning(args):
-    """Generate a caption for a single image (Task 2.2)."""
     from src.pipelines import captioning as pipeline
 
     cfg = load_config(args.config)
@@ -718,10 +654,6 @@ def cmd_predict_captioning(args):
     )
     pipeline.predict(cfg, args.checkpoint, args.image, device=str(device))
 
-
-# ---------------------------------------------------------------------------
-# Task registry (ADR-0021)
-# ---------------------------------------------------------------------------
 
 TASK_HANDLERS = {
     "classification": {
@@ -746,13 +678,10 @@ TASK_HANDLERS = {
 
 
 def _apply_overrides(cfg: dict, args) -> None:
-    """Apply optional CLI overrides (used for smoke runs)."""
     train_cfg = cfg.setdefault("train", {})
     data_cfg = cfg.setdefault("data", {})
     if getattr(args, "epochs", None):
         train_cfg["epochs"] = int(args.epochs)
-        # Multi-phase runs inherit the override too; otherwise the phase's own
-        # epoch count would win in _deep_merge and --epochs would do nothing.
         for phase in cfg.get("phases") or []:
             if isinstance(phase, dict):
                 phase.setdefault("train", {})["epochs"] = int(args.epochs)
@@ -763,8 +692,6 @@ def _apply_overrides(cfg: dict, args) -> None:
         cfg["run_name"] = args.run_name
         if "tracking" in cfg:
             cfg.setdefault("tracking", {})["run_name"] = args.run_name
-        # A new run name means a new output directory, otherwise the run would
-        # overwrite the checkpoints of the config's original run.
         train_cfg["output_dir"] = Path("outputs/checkpoints") / args.run_name
 
 
@@ -796,13 +723,11 @@ def main():
             help="Continue from <output_dir>/last.pt when it exists",
         )
 
-    # Train
     p_train = subparsers.add_parser("train", help="Train a model")
     add_task_arg(p_train)
     add_common(p_train)
     p_train.set_defaults(func=cmd_train)
 
-    # Evaluate
     p_eval = subparsers.add_parser("evaluate", help="Evaluate a trained model")
     add_task_arg(p_eval)
     add_common(p_eval)
@@ -811,7 +736,6 @@ def main():
     p_eval.add_argument("--gradcam", action="store_true", help="Generate Grad-CAM grid")
     p_eval.set_defaults(func=cmd_evaluate)
 
-    # Predict
     p_pred = subparsers.add_parser("predict", help="Predict on a single image")
     add_task_arg(p_pred)
     add_common(p_pred)
@@ -821,7 +745,6 @@ def main():
     p_pred.add_argument("--gradcam", action="store_true", help="Generate Grad-CAM overlay")
     p_pred.set_defaults(func=cmd_predict)
 
-    # Tune
     p_tune = subparsers.add_parser("tune", help="Run hyperparameter tuning")
     add_task_arg(p_tune)
     add_common(p_tune)
@@ -842,7 +765,6 @@ def main():
         print("\nInterrupted.", file=sys.stderr)
         sys.exit(130)
     except (FileNotFoundError, ValueError, KeyError) as error:
-        # Readable errors instead of a traceback.
         print(f"Error: {error}", file=sys.stderr)
         sys.exit(1)
     except RuntimeError as error:

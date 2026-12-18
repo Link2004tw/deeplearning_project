@@ -8,14 +8,10 @@ import os
 from src.tuning.search_space import SearchSpace
 from src.tuning.compare import TrialResult
 
-# Metric columns written to the trial CSV when the caller does not specify
-# any. Classification keeps the M1 names; M2 tasks pass their own
-# ("psnr", "bleu4", ...).
 DEFAULT_METRIC_NAMES = ["val_acc", "val_f1"]
 
 
 def trial_fieldnames(metric_names: List[str], param_names: List[str]) -> List[str]:
-    """CSV header: fixed columns, metric columns, time, then a params blob."""
     return (
         ["trial_id", "search_type"]
         + list(metric_names)
@@ -32,7 +28,6 @@ def write_trial_row(
     params: Dict[str, Any],
     elapsed: float,
 ) -> None:
-    """Append one trial row (crash-safe: written immediately after the trial)."""
     row = {
         "trial_id": trial_id,
         "search_type": search_type,
@@ -45,22 +40,14 @@ def write_trial_row(
 
 
 def trial_signature(params: Dict[str, Any]) -> str:
-    """Stable signature of a trial's parameters (used to detect repeats)."""
     return json.dumps(params, sort_keys=True, default=str)
 
 
 def accepts_trial_id(fn: Callable) -> bool:
-    """Does the training callback want the trial id as a second argument?
 
-    The trial id is the *position* of the trial in the search, not the number
-    of trials that were actually run: a search that is restarted after a crash
-    skips the trials that are already recorded, and the remaining trials must
-    still get their original id - otherwise two different trials would write
-    into the same checkpoint directory.
-    """
     try:
         params = inspect.signature(fn).parameters
-    except (TypeError, ValueError):  # pragma: no cover - builtins
+    except (TypeError, ValueError):  
         return False
     if any(p.kind == p.VAR_POSITIONAL for p in params.values()):
         return True
@@ -73,18 +60,13 @@ def accepts_trial_id(fn: Callable) -> bool:
 
 
 def call_builder(fn: Callable, cfg: Dict[str, Any], trial_id: int) -> Dict[str, float]:
-    """Call the training callback with the trial id when it accepts one."""
     if accepts_trial_id(fn):
         return fn(cfg, trial_id)
     return fn(cfg)
 
 
 def load_completed_trials(csv_path: str) -> Dict[str, Dict[str, str]]:
-    """Read the trials that are already recorded in a trial CSV.
 
-    A search that is interrupted after a few trials can be started again: the
-    trials that already have a row are not run a second time.
-    """
     if not os.path.exists(csv_path):
         return {}
     completed: Dict[str, Dict[str, str]] = {}
@@ -109,18 +91,7 @@ class GridSearcher:
         output_dir: str = "outputs/tuning",
         metric_names: Optional[List[str]] = None,
     ) -> List[TrialResult]:
-        """Run the full grid (or its first ``n_trials`` configurations).
 
-        Args:
-            base_cfg: base configuration every trial is merged onto.
-            build_and_train_fn: injected training strategy. It is called with
-                the merged configuration and (when it accepts a second
-                argument) the id of the trial.
-            n_trials: optional cap on the number of trials.
-            output_dir: where the trial CSV is written.
-            metric_names: metric columns of the CSV (defaults to the M1
-                classification metrics).
-        """
         os.makedirs(output_dir, exist_ok=True)
         csv_path = os.path.join(output_dir, "grid_search_trials.csv")
 
@@ -133,9 +104,6 @@ class GridSearcher:
 
         results = []
         failures: List[str] = []
-        # One handle for the whole run; each row is flushed immediately so a
-        # crash cannot lose finished trials. Trials that already have a row
-        # (an earlier, interrupted run) are reused instead of repeated.
         completed = load_completed_trials(csv_path)
         mode = "a" if completed else "w"
         with open(csv_path, mode, newline="") as f:
@@ -169,11 +137,6 @@ class GridSearcher:
                 try:
                     metrics = call_builder(build_and_train_fn, cfg, trial_id)
                 except Exception as e:
-                    # A failed trial is *not* recorded: it has no result, and
-                    # the search must be able to run it again (the row would
-                    # otherwise mark it as done). The failure is reported at
-                    # the end of the search, so the job exits with an error
-                    # and the runner retries it.
                     failures.append(f"trial {trial_id}: {e}")
                     print(f"[grid] trial {trial_id} FAILED: {e}", flush=True)
                     if self.tracker:

@@ -17,7 +17,6 @@ from src.tuning.grid_search import (
 
 
 class RandomSearcher:
-    """Random search over the same interface as :class:`GridSearcher`."""
 
     def __init__(
         self,
@@ -38,18 +37,7 @@ class RandomSearcher:
         output_dir: str = "outputs/tuning",
         metric_names: Optional[List[str]] = None,
     ) -> List[TrialResult]:
-        """Run ``n_trials`` randomly sampled configurations.
 
-        Args:
-            base_cfg: base configuration every trial is merged onto.
-            build_and_train_fn: injected training strategy. It is called with
-                the merged configuration and (when it accepts a second
-                argument) the id of the trial.
-            n_trials: number of trials to run.
-            output_dir: where the trial CSV is written.
-            metric_names: metric columns of the CSV (defaults to the M1
-                classification metrics).
-        """
         os.makedirs(output_dir, exist_ok=True)
         csv_path = os.path.join(output_dir, "random_search_trials.csv")
 
@@ -58,10 +46,6 @@ class RandomSearcher:
 
         results = []
         failures: List[str] = []
-        # One handle for the whole run; each row is flushed immediately so a
-        # crash cannot lose finished trials. Trials that already have a row
-        # (an earlier, interrupted run) are reused instead of repeated - the
-        # random sequence is drawn before the check, so it stays identical.
         completed = load_completed_trials(csv_path)
         mode = "a" if completed else "w"
         with open(csv_path, mode, newline="") as f:
@@ -98,9 +82,6 @@ class RandomSearcher:
                 try:
                     metrics = call_builder(build_and_train_fn, cfg, trial_id)
                 except Exception as e:
-                    # A failed trial is not recorded (it has no result) and
-                    # the search reports the failure at the end, so the job
-                    # can be retried.
                     failures.append(f"trial {trial_id}: {e}")
                     print(f"[random] trial {trial_id} FAILED: {e}", flush=True)
                     if self.tracker:

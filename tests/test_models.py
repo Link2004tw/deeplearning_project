@@ -13,7 +13,6 @@ def test_scratch_cnn_output_shape():
 
 
 def test_scratch_encoder_accepts_and_ignores_pretrained():
-    """A config that sets `pretrained: false` for every encoder must work."""
     encoder = build_encoder("scratch_cnn", feature_dim=128, pretrained=False)
     assert encoder(torch.randn(2, 3, 64, 64)).shape == (2, 128)
 

@@ -1,5 +1,3 @@
-"""Tests for caption cleaning and vocabulary serialization."""
-
 from __future__ import annotations
 
 import json

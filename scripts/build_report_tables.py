@@ -1,23 +1,3 @@
-"""Render the result tables of the report from the run artifacts.
-
-Two output modes:
-
-* ``--latex`` (called by ``scripts/build_report_latex.py``): writes one LaTeX
-  table snippet per table into ``outputs/tables/``; ``docs/report.tex``
-  ``\\input``s them.
-* default: replaces the Markdown ``<!-- table:name --> ... <!-- /table -->``
-  blocks of the README (and of any ``--report`` file) with a Markdown table
-  built from the files the runs produced:
-
-  * ``outputs/metrics/<run>_<split>.json`` - validation and test metrics,
-  * ``outputs/tuning/<task>/<method>_search_trials.csv`` - tuning trials,
-  * ``outputs/tuning/<task>/tuning_comparison.json`` - the search comparison.
-
-Usage:
-    PYTHONPATH=. .venv/bin/python scripts/build_report_tables.py
-    PYTHONPATH=. .venv/bin/python scripts/build_report_tables.py --latex   # writes LaTeX snippets
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -35,8 +15,6 @@ sys.path.insert(0, str(ROOT))
 METRICS_DIR = ROOT / "outputs" / "metrics"
 TUNING_DIR = ROOT / "outputs" / "tuning"
 
-# The headline metric each task's tuning trials report (the trial CSVs write
-# val_acc for classification and the task metric for the two M2 tasks).
 TUNING_METRIC = {
     "classification": "val_acc",
     "colorization": "psnr",
@@ -51,7 +29,6 @@ LATEX_TABLE_DIR = ROOT / "outputs" / "tables"
 
 
 def load_metrics(name: str) -> Optional[Dict]:
-    """Load the metrics of a run; the values live under the ``metrics`` key."""
     payload = load_payload(name)
     if payload is None:
         return None
@@ -60,7 +37,6 @@ def load_metrics(name: str) -> Optional[Dict]:
 
 
 def load_payload(name: str) -> Optional[Dict]:
-    """Load the whole metrics file (run name, split and metrics)."""
     path = METRICS_DIR / f"{name}.json"
     if not path.exists():
         return None
@@ -78,12 +54,9 @@ def fmt(value, digits: int = 3) -> str:
 
 
 def escape_latex(text: str) -> str:
-    """Escape special LaTeX characters."""
     if not isinstance(text, str):
         text = str(text)
-    # Handle already-escaped underscores (from previous runs)
     text = text.replace(r'\textbackslash{}_', '_')
-    # Order matters: backslash FIRST, then other chars
     replacements = [
         ('\\', r'\textbackslash{}'),
         ('&', r'\&'),
@@ -102,7 +75,6 @@ def escape_latex(text: str) -> str:
 
 
 def fmt_latex(value, digits: int = 3) -> str:
-    """Format a value for LaTeX output."""
     if value is None:
         return "-"
     if isinstance(value, (int, float)):
@@ -139,7 +111,6 @@ def colorization_val_table() -> str:
 
 
 def colorization_test_table() -> str:
-    """The final test numbers of the *selected* colorization model."""
     lines = [
         "| Model | PSNR (dB) | SSIM | L1 (ab) |",
         "|---|---:|---:|---:|",
@@ -187,11 +158,7 @@ def captioning_val_table() -> str:
 
 
 def _captioning_baseline_rows(*runs: str) -> List[str]:
-    """The trivial baseline row (the most frequent training caption).
 
-    The baseline is the same for every run of a split, so the first run whose
-    metrics file carries it is used.
-    """
     for run in runs:
         m = load_metrics(f"{run}_val") or load_metrics(f"{run}_test")
         if m and "baseline_bleu4" in m:
@@ -205,7 +172,6 @@ def _captioning_baseline_rows(*runs: str) -> List[str]:
 
 
 def captioning_test_table() -> str:
-    """The final test numbers of the *selected* captioning model."""
     lines = [
         "| Encoder | BLEU-1 | BLEU-2 | BLEU-3 | BLEU-4 | ROUGE-L |",
         "|---|---:|---:|---:|---:|---:|",
@@ -239,11 +205,7 @@ def _read_trials(path: Path) -> List[Dict[str, str]]:
 
 
 def _tuning_methods(task: str):
-    """The search methods that have a trial CSV for this task.
 
-    Optuna is only listed when its trial file exists, so tasks that were
-    never searched with it keep their two-method tables.
-    """
     methods = [("grid", "Grid search"), ("random", "Random search")]
     if (TUNING_DIR / task / "optuna_search_trials.csv").exists():
         methods.append(("optuna", "Optuna (TPE)"))
@@ -251,7 +213,6 @@ def _tuning_methods(task: str):
 
 
 def tuning_table(task: str) -> str:
-    """One table per task: every trial of every search method."""
     lines: List[str] = []
     for method, label in _tuning_methods(task):
         trials = _read_trials(TUNING_DIR / task / f"{method}_search_trials.csv")
@@ -317,19 +278,12 @@ def spike_table() -> str:
 
 
 def readme_m2_table() -> str:
-    """The "Milestone 2 Results" table of the README.
 
-    The first rows are the final models (selected on the validation split,
-    evaluated on the test split exactly once); the rows below them are the
-    backbone comparison runs.
-    """
     lines = [
         "| Task | Model | Metric | Value | Baseline |",
         "|---|---|---|---:|---|",
     ]
 
-    # The final models: the winners of the validation-based selection and
-    # their test numbers.
     for task, metric, unit, label in [
         ("colorization", "psnr", " dB", "Colorization (**final**, test)"),
         ("captioning", "bleu4", "", "Captioning (**final**, test)"),
@@ -383,7 +337,6 @@ def readme_m2_table() -> str:
 
 
 def final_candidates_table() -> str:
-    """Every candidate of both tasks, ranked by its validation metric."""
     from src.tuning.selection import TASKS, collect_candidates, select_winner
 
     lines: List[str] = []
@@ -410,13 +363,7 @@ def final_candidates_table() -> str:
 
 
 def selection_noise_table() -> str:
-    """How much the validation metric fluctuates inside a single run.
 
-    The selection rule ("the best validation metric wins") only means
-    something if the difference between the candidates is larger than the
-    noise of the metric. The numbers come from
-    ``scripts/selection_noise.py``.
-    """
     path = ROOT / "outputs" / "metrics" / "selection_noise.json"
     if not path.exists():
         return "_not measured yet_"
@@ -447,12 +394,7 @@ def selection_noise_table() -> str:
 
 
 def improvement_round_table() -> str:
-    """The candidates of the improvement round, ranked on validation.
 
-    The improvement round (ADR-0027) adds candidates after the first test
-    evaluation. They are ranked against the round-1 candidates on the
-    **validation** split only - the test split plays no part here.
-    """
     from src.tuning.selection import TASKS, collect_candidates, select_winner
 
     lines: List[str] = []
@@ -486,13 +428,7 @@ def improvement_round_table() -> str:
 
 
 def second_test_evaluation_table() -> str:
-    """The first and the second test evaluation of each task (ADR-0027).
 
-    The first evaluation belongs to the round-1 winner, the second one to the
-    winner of the whole study (round 1 + improvement round). Both are shown,
-    because the second evaluation happened *after* the first one had been
-    seen - the disclosure that goes with it is in the text.
-    """
     lines: List[str] = []
 
     color1 = load_metrics("final_colorization_test_round1")
@@ -544,12 +480,7 @@ def second_test_evaluation_table() -> str:
     return "\n".join(lines).rstrip()
 
 
-# ============================================================
-# LaTeX table generation
-# ============================================================
-
 def write_latex_table(name: str, content: str) -> None:
-    """Write a LaTeX table snippet to outputs/tables/{name}.tex."""
     LATEX_TABLE_DIR.mkdir(parents=True, exist_ok=True)
     path = LATEX_TABLE_DIR / f"{name}.tex"
     path.write_text(content)
@@ -780,14 +711,7 @@ def spike_table_latex() -> str:
 
 
 def _short_floats(text: str) -> str:
-    """Compact machine-generated labels for the printed tables.
 
-    Long floats become scientific notation (``0.0005769520250036253`` ->
-    ``5.77e-04``; values a human typed are left untouched) and redundant
-    parameter-path prefixes are dropped (``train.lr``,
-    ``model.decoder_kwargs.hidden_dim``), because the unbreakable tokens
-    would otherwise stretch the table past the page margin.
-    """
     text = re.sub(r"\d+\.\d{10,}", lambda m: f"{float(m.group()):.2e}", text)
     for prefix in ("model.decoder_kwargs.", "model.", "train."):
         text = text.replace(prefix, "")
@@ -806,9 +730,6 @@ def final_candidates_table_latex() -> str:
             continue
         winner = select_winner(candidates, task)
         lines.append(rf"\subsection*{{{task} --- selection metric: {metric} (validation)}}")
-        # The candidate labels are long (search method + full parameter list),
-        # so the column wraps; \small + tight tabcolsep keep the table inside
-        # the text width.
         lines.append(r"{\small\setlength{\tabcolsep}{4pt}")
         lines.append(r"\begin{tabular}{cp{7.6cm}lc}")
         lines.append(r"\toprule")
@@ -841,7 +762,6 @@ def selection_noise_table_latex() -> str:
         metric = spec["metric"]
         unit = " dB" if metric == "psnr" else ""
         lines.append(rf"\subsection*{{{task} --- the metric of one run, epoch by epoch}}")
-        # Same wrapping \small table as final_candidates: the labels are long.
         lines.append(r"{\small\setlength{\tabcolsep}{4pt}")
         lines.append(r"\begin{tabular}{p{7.6cm}cccc}")
         lines.append(r"\toprule")
@@ -921,7 +841,7 @@ def second_test_evaluation_table_latex() -> str:
     caption1 = load_metrics("final_captioning_test_round1")
     caption2 = load_metrics("final_captioning_test")
     lines.append(r"\subsection*{Task 2.2 --- captioning (test split)}")
-    lines.append(r"\begin{tabular}{lcccccc}")  # 7 columns: Evaluation, Model, BLEU-1, BLEU-2, BLEU-3, BLEU-4, ROUGE-L
+    lines.append(r"\begin{tabular}{lcccccc}")  
     lines.append(r"\toprule")
     lines.append(r"Evaluation & Model & BLEU-1 & BLEU-2 & BLEU-3 & BLEU-4 & ROUGE-L \\")
     lines.append(r"\midrule")
@@ -948,7 +868,6 @@ def second_test_evaluation_table_latex() -> str:
     return "\n".join(lines).rstrip()
 
 
-# Builders for LaTeX
 LATEX_BUILDERS = {
     "colorization_val": colorization_val_table_latex,
     "colorization_test": colorization_test_table_latex,
@@ -969,7 +888,6 @@ LATEX_BUILDERS = {
 
 
 def generate_all_latex_tables() -> None:
-    """Generate all LaTeX table snippets to outputs/tables/."""
     LATEX_TABLE_DIR.mkdir(parents=True, exist_ok=True)
     for name, builder in LATEX_BUILDERS.items():
         content = builder()
