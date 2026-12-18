@@ -81,4 +81,5 @@ def plot_colorization_grid(
         path = Path(save_path)
         path.parent.mkdir(parents=True, exist_ok=True)
         fig.savefig(path, dpi=150, bbox_inches="tight")
+        plt.close(fig)
     return fig

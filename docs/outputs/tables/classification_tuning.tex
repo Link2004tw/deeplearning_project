@@ -1,4 +1,27 @@
 \subsection*{Grid search}
-\textit{not finished yet}
+\begin{tabular}{llcc}
+\toprule
+Trial & Parameters & Val acc & Time (min) \\
+\midrule
+0 & train.lr=0.003, train.weight\_decay=0.0005 & 0.198 & 13.3 \\
+1 & train.lr=0.003, train.weight\_decay=0.002 & 0.197 & 22.1 \\
+2 & train.lr=0.01, train.weight\_decay=0.0005 & 0.257 & 23.6 \\
+3 & train.lr=0.01, train.weight\_decay=0.002 & 0.240 & 26.4 \\
+4 & train.lr=0.03, train.weight\_decay=0.0005 & 0.200 & 26.4 \\
+5 & train.lr=0.03, train.weight\_decay=0.002 & 0.150 & 17.5 \\
+\bottomrule
+\end{tabular}
+
 \subsection*{Random search}
-\textit{not finished yet}
+\begin{tabular}{llcc}
+\toprule
+Trial & Parameters & Val acc & Time (min) \\
+\midrule
+0 & train.lr=0.017826960544184946, train.weight\_decay=0.0009187580429017986 & 0.245 & 17.2 \\
+1 & train.lr=0.021663028677381402, train.weight\_decay=0.0013147022126812993 & 0.210 & 16.8 \\
+2 & train.lr=0.003726478351603262, train.weight\_decay=0.0019335401244690456 & 0.223 & 16.2 \\
+3 & train.lr=0.017308560750108757, train.weight\_decay=0.0014867155133285435 & 0.193 & 16.1 \\
+4 & train.lr=0.004029349020258865, train.weight\_decay=0.0009335323197042704 & 0.232 & 15.7 \\
+5 & train.lr=0.007045621018948484, train.weight\_decay=0.0018069166738403605 & 0.242 & 14.5 \\
+\bottomrule
+\end{tabular}

@@ -4,6 +4,7 @@ import numpy as np
 from src.tuning.search_space import SearchSpace, ParamSpec, ParamType
 from src.tuning.grid_search import GridSearcher
 from src.tuning.random_search import RandomSearcher
+from src.tuning.optuna_search import OptunaSearcher
 from src.tuning.compare import TrialResult, compare_searchers
 
 
@@ -148,6 +149,123 @@ def test_random_searcher_runs(tmp_path):
 
     assert len(results) == 5
     assert trainer.call_count == 5
+
+
+# ---------------------------------------------------------------------------
+# Optuna (TPE) searcher: same interface, same CSV schema, crash-safe resume
+# ---------------------------------------------------------------------------
+
+
+def test_optuna_searcher_runs(tmp_path):
+    space = SearchSpace({
+        "train.lr": ParamSpec(ParamType.LOG_UNIFORM, low=1e-4, high=1e-2),
+        "model.decoder_kwargs.hidden_dim": ParamSpec(ParamType.CATEGORICAL, values=[256, 512]),
+    })
+    searcher = OptunaSearcher(space, seed=7)
+    trainer = _M2Trainer()
+
+    results = searcher.run(
+        base_cfg={"epochs": 1},
+        build_and_train_fn=trainer,
+        n_trials=4,
+        output_dir=str(tmp_path / "tuning"),
+        metric_names=["psnr", "val_loss", "ssim"],
+    )
+
+    assert len(results) == 4
+    assert all(r.search_type == "optuna" for r in results)
+    assert trainer.call_count == 4
+
+    import csv
+
+    with open(tmp_path / "tuning" / "optuna_search_trials.csv") as f:
+        rows = list(csv.DictReader(f))
+    assert len(rows) == 4
+    assert all(row["search_type"] == "optuna" for row in rows)
+    assert "train.lr" in rows[0]["params"]
+    # The study database is persisted so a restart keeps the TPE history.
+    assert (tmp_path / "tuning" / "optuna_study.db").exists()
+
+
+def test_optuna_searcher_skips_trials_that_are_already_recorded(tmp_path):
+    space = SearchSpace({
+        "train.lr": ParamSpec(ParamType.LOG_UNIFORM, low=1e-4, high=1e-2),
+    })
+    output_dir = tmp_path / "tuning"
+
+    first = OptunaSearcher(space, seed=7)
+    trainer = _M2Trainer()
+    first.run(
+        base_cfg={"epochs": 1},
+        build_and_train_fn=trainer,
+        n_trials=3,
+        output_dir=str(output_dir),
+        metric_names=["psnr", "val_loss", "ssim"],
+    )
+    assert trainer.call_count == 3
+
+    # A second run of the same search must not train the trials again: the
+    # study (SQLite) and the CSV say they are done.
+    second = OptunaSearcher(space, seed=7)
+    trainer2 = _M2Trainer()
+    results = second.run(
+        base_cfg={"epochs": 1},
+        build_and_train_fn=trainer2,
+        n_trials=3,
+        output_dir=str(output_dir),
+        metric_names=["psnr", "val_loss", "ssim"],
+    )
+    assert trainer2.call_count == 0
+    assert len(results) == 3
+
+    import csv
+
+    with open(output_dir / "optuna_search_trials.csv") as f:
+        rows = list(csv.DictReader(f))
+    assert len(rows) == 3  # no duplicated rows
+
+
+def test_optuna_searcher_passes_the_trial_id(tmp_path):
+    space = SearchSpace({
+        "train.lr": ParamSpec(ParamType.CATEGORICAL, values=[0.001, 0.01]),
+    })
+    trainer = _RecordingTrainer()
+    OptunaSearcher(space, seed=3).run(
+        base_cfg={"epochs": 1},
+        build_and_train_fn=trainer,
+        n_trials=2,
+        output_dir=str(tmp_path / "tuning"),
+        metric_names=["psnr", "val_loss", "ssim"],
+    )
+    assert sorted(trainer.ids) == [0, 1]
+
+
+def test_optuna_searcher_reports_failures(tmp_path):
+    """A failed trial is not recorded and the search fails, like the others."""
+    space = SearchSpace({
+        "train.lr": ParamSpec(ParamType.CATEGORICAL, values=[0.001, 0.01, 0.1]),
+    })
+    output_dir = tmp_path / "tuning"
+
+    def builder(cfg, trial_id=0):
+        raise RuntimeError("boom")
+
+    with pytest.raises(RuntimeError):
+        OptunaSearcher(space, seed=3).run(
+            base_cfg={"epochs": 1},
+            build_and_train_fn=builder,
+            n_trials=2,
+            output_dir=str(output_dir),
+            metric_names=["psnr", "val_loss", "ssim"],
+        )
+
+    import csv
+
+    csv_path = output_dir / "optuna_search_trials.csv"
+    if csv_path.exists():
+        with open(csv_path) as f:
+            rows = list(csv.DictReader(f))
+        assert rows == []  # failed trials have no result and are not recorded
 
 
 def test_compare_searchers(tmp_path):

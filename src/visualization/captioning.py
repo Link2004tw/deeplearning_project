@@ -8,6 +8,7 @@ captions listed underneath.
 from __future__ import annotations
 
 from pathlib import Path
+import textwrap
 from typing import Dict, List, Optional, Sequence
 
 import matplotlib
@@ -44,7 +45,14 @@ def plot_caption_samples(
 
     has_images = any(sample.get("image") is not None for sample in samples)
     rows = 2 if has_images else 1
-    fig, axes = plt.subplots(rows, count, figsize=(3.2 * count, 5.2 if has_images else 2.6), squeeze=False)
+    wrap_width = 38
+    fig, axes = plt.subplots(
+        rows,
+        count,
+        figsize=(3.4 * count, 5.8 if has_images else 3.2),
+        gridspec_kw={"height_ratios": [1.0, 1.15]} if has_images else None,
+        squeeze=False,
+    )
 
     for col, sample in enumerate(samples):
         if has_images:
@@ -59,26 +67,29 @@ def plot_caption_samples(
             text_axis = axes[0][col]
 
         text_axis.axis("off")
-        text = f"generated: {sample.get('generated', '')}\n"
+        lines: List[str] = [
+            textwrap.fill(f"Pred: {sample.get('generated', '')}", width=wrap_width)
+        ]
         references = list(sample.get("references", []))[:max_references]
-        for reference in references:
-            text += f"ref: {reference}\n"
+        for idx, reference in enumerate(references, start=1):
+            lines.append(textwrap.fill(f"Ref {idx}: {reference}", width=wrap_width))
+        text = "\n\n".join(lines)
         text_axis.text(
             0.0,
-            1.0,
+            0.98,
             text,
             va="top",
             ha="left",
             fontsize=8,
-            wrap=True,
             transform=text_axis.transAxes,
         )
 
     if title:
-        fig.suptitle(title)
+        fig.suptitle(title, y=1.01)
     fig.tight_layout()
     if save_path:
         path = Path(save_path)
         path.parent.mkdir(parents=True, exist_ok=True)
         fig.savefig(path, dpi=150, bbox_inches="tight")
+        plt.close(fig)
     return fig

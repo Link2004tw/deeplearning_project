@@ -142,6 +142,16 @@ Captioning & BLEU-4 / ROUGE-L & 0.6575 / 0.7416 \\
 \end{tabular}
 \end{table}
 
+\section{Deliverables and Links}
+\label{sec:deliverables}
+The full training checkpoints (too large for the submission archive; the archive
+carries slim weights-only copies of the two final winners instead) are shared
+via Google Drive:
+\url{https://drive.google.com/drive/folders/1dbwtE_FhEPk_IADBTVU1YEYqm6sVjdCm?usp=drive_link}.
+The archive, the report PDF, and the link list are in \texttt{Team23.zip}; the
+GitHub repository with the full commit history is
+\url{https://github.com/Link2004tw/deeplearning_project.git}.
+
 \chapter{Data}
 \label{ch:data}
 
@@ -272,7 +282,7 @@ Scratch CNN (regularised, final) & 50.83 & 51.24 & 80.29 & -- \\
 ResNet-18 & 72.00 & 71.49 & 91.32 & 71.56 \\
 ResNet-50 (baseline, SGD) & 68.67 & -- & -- & -- \\
 ResNet-50 (simple, AdamW) & 79.00 & -- & -- & -- \\
-ResNet-50 (regularised, AdamW) & \textbf{83.00} & -- & -- & -- \\
+ResNet-50 (regularised, AdamW) & \textbf{83.00} & \textbf{83.81} & \textbf{95.74} & \textbf{83.69} \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -287,10 +297,10 @@ initial setup.
 
 \section{From Scratch vs.\ Transfer}
 The regularised ResNet-50 beats the best scratch CNN by 32 points of
-validation accuracy (83.00 vs.\ 50.83). Against the ResNet-18 --- the
-transfer model with a full test evaluation --- the scratch CNN is 20 points
-behind in top-1 test accuracy (51.24 vs.\ 71.49) and 11 points behind in
-top-5 (80.29 vs.\ 91.32). The size of the gap is what CUB-200 suggests: 200 fine-grained
+validation accuracy (83.00 vs.\ 50.83) and 32.6 points of top-1 test accuracy
+(83.81 vs.\ 51.24; top-5 95.74 vs.\ 80.29, macro-F1 83.69). Against ResNet-18,
+the scratch CNN is 20 points behind in top-1 test accuracy (51.24 vs.\ 71.49)
+and 11 points behind in top-5 (80.29 vs.\ 91.32). The size of the gap is what CUB-200 suggests: 200 fine-grained
 classes with about 30 images each, where ImageNet features already encode
 edges, textures and object parts that the scratch encoder has to learn from
 5{,}394 training images. The Grad-CAM comparison
@@ -301,28 +311,55 @@ for Tasks 2.1 and 2.2.
 
 \section{Hyperparameter Tuning (Task 1)}
 \label{sec:m1_tuning}
-Both methods search the same two hyperparameters of the scratch CNN over the
-same data and epoch budget, so the comparison is fair:
+Both methods search the same two optimiser hyperparameters of the scratch CNN
+(\texttt{configs/cls\_scratch.yaml}, SGD with Nesterov momentum) over the full
+training split with a 30-epoch proxy budget per trial (scored by best
+validation epoch), so the comparison is fair:
 \begin{itemize}
     \item \textbf{Grid search}:
-      \texttt{train.lr} $\in \{5\times10^{-4}, 2\times10^{-3}, 5\times10^{-3}\}$
-      $\times$ \texttt{data.batch\_size} $\in \{32, 64\}$ --- 6 grid cells.
-    \item \textbf{Random search} (same budget, seed 42):
-      \texttt{train.lr} log-uniform on $[5\times10^{-4}, 5\times10^{-3}]$
-      $\times$ \texttt{data.batch\_size} $\in \{32, 64\}$ --- 6 trials.
+      \texttt{train.lr} $\in \{0.003, 0.01, 0.03\}$
+      $\times$ \texttt{train.weight\_decay} $\in \{0.0005, 0.002\}$ --- 6 grid cells.
+    \item \textbf{Random search} (same 30-epoch budget, seed 42):
+      \texttt{train.lr} log-uniform on $[0.003, 0.03]$
+      $\times$ \texttt{train.weight\_decay} log-uniform on $[0.0005, 0.002]$ --- 6 trials.
 \end{itemize}
 \begin{lstlisting}[style=mystyle, language=bash]
-python -m src.cli tune --config configs/tuning_grid.yaml
-python -m src.cli tune --config configs/tuning_random.yaml
+python -m src.cli tune --task classification --config configs/tuning_grid.yaml
+python -m src.cli tune --task classification --config configs/tuning_random.yaml
 \end{lstlisting}
-Every trial gets its own tracked run and checkpoint directory; the trial
-CSVs and comparison plots land in \texttt{outputs/tuning/classification/}.
-The search protocol is fully implemented and covered by the test suite
-(crash-safe trial CSVs, resume, identical budget for both methods), but the
-trial artifacts of this search are not part of the final bundle, so no
-grid-vs-random table is reported for Task~1 --- the two commands above
-reproduce the search on demand. The grid-vs-random comparison is reported
-for the two Milestone-2 tasks in Chapter~\ref{ch:tuning}.
+Every trial gets its own MLflow run and checkpoint directory; the trial CSVs
+and comparison plots land in \texttt{outputs/tuning/classification/}.
+\begin{table}[H]
+\centering
+\caption{Classification tuning summary (scratch CNN, 30-epoch proxy budget, best validation accuracy per trial).}
+\label{tab:classification_tuning_summary}
+\input{outputs/tables/classification_tuning_summary.tex}
+\end{table}
+\begin{table}[H]
+\centering
+\caption{Classification tuning — all trials (scratch CNN, 30-epoch proxy budget).}
+\label{tab:classification_tuning}
+\input{outputs/tables/classification_tuning.tex}
+\end{table}
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\linewidth]{figures/classification_tuning_comparison.png}
+\caption{Task~1 (classification) grid vs.\ random search: best validation
+accuracy vs.\ trial number (left) and score distribution (right) under the
+30-epoch proxy budget.}
+\label{fig:classification_tuning_comparison}
+\end{figure}
+Grid search reaches the highest 30-epoch validation accuracy of 0.2567
+(macro-F1 0.2247) at \texttt{lr=0.01}, \texttt{weight\_decay=0.0005}, with
+\texttt{lr=0.01}, \texttt{weight\_decay=0.002} second at 0.2400 --- confirming
+that the base recipe's learning rate (\texttt{0.01}) sits in the sweet spot,
+whereas \texttt{0.003} underfits (0.197--0.198) and \texttt{0.03} degrades
+(0.150--0.200). Random search reaches 0.2450 (\texttt{lr=0.0178},
+\texttt{weight\_decay=0.000919}) with a higher mean (0.2242 vs.\ 0.2069) and
+tighter spread (std 0.0197 vs.\ 0.0375) in less wall time (1.61\,h vs.\ 2.15\,h),
+because its continuous samples avoid spending a third of the budget on the
+\texttt{lr=0.03} edge. The Milestone-2 tuning comparisons follow in
+Chapter~\ref{ch:tuning}.
 
 \chapter{Models}
 \label{ch:models}
@@ -488,6 +525,22 @@ Search space: \texttt{train.lr} $\in \{0.0003, 0.001, 0.003\}$ $\times$ \texttt{
 \end{table}
 Decoder width 512 dominates (0.59--0.63 vs. 0.55--0.57 BLEU-4, no overlap). Learning rate is mild and monotone.
 
+\subsection{Optuna (TPE) — optional third search}
+\label{sec:optuna_tuning}
+The tuning framework also supports model-based search: an Optuna
+tree-structured Parzen estimator (TPE, seed 42) over the same captioning
+space (6 trials, \texttt{configs/tuning\_captioning\_optuna.yaml}; the study is
+persisted in a SQLite database so an interrupted search resumes where it
+stopped). It reached a best validation BLEU-4 of 0.5818 (mean 0.5702 over
+the 6 trials, 1.64\,h total), below both the grid (0.6339) and random
+(0.6279) winners --- and below the width-512 region both unbiased searches
+identify as the dominant one, the TPE best being a width-256 trial at a low
+learning rate. With only 6 trials the sampler has little history to learn
+from, and the gap to the grid winner is inside the selection noise
+(Section~\ref{sec:selection_noise}); the experiment therefore confirms the
+grid/random conclusion rather than changing the selected model. The
+\texttt{tune} CLI accepts \texttt{method: optuna} for all three tasks.
+
 \section{Grid vs. Random Comparison}
 \label{sec:grid_vs_random}
 \begin{figure}[H]
@@ -514,7 +567,7 @@ trial).
 MLflow is used for all M2 runs:
 \begin{itemize}
     \item Experiments: \texttt{cub200-colorization}, \texttt{cub200-captioning}.
-    \item Every run (backbone, grid, random, improvement) logs parameters, per-epoch metrics, and artifacts (curves, sample figures).
+    \item Every run (backbone, grid, random, optuna, improvement) logs parameters, per-epoch metrics, and artifacts (curves, sample figures).
     \item Run names encode task, backbone, and trial ID (e.g., \texttt{colorize\_resnet50\_random\_t4}).
     \item Tag \texttt{task} $\in$ \{\texttt{classification}, \texttt{colorization}, \texttt{captioning}\} for filtering.
 \end{itemize}
@@ -617,6 +670,34 @@ same layout.}
 
 \chapter{Benchmarking}
 \label{ch:benchmarking}
+
+\section{Classification — Published Results}
+All published numbers below evaluate on the official CUB-200-2011 test split
+(5{,}794 images) without bounding boxes or part annotations.
+\begin{table}[H]
+\centering
+\caption{Classification benchmark on CUB-200-2011 (top-1 test accuracy, \%).}
+\label{tab:classification_benchmark}
+\begin{tabular}{lcc}
+\toprule
+Method & Input size & Test Top-1 (\%) \\
+\midrule
+Bilinear CNN (VGG-16) \cite{lin2015bilinear} & 448$\times$448 & 84.1 \\
+Standard ResNet-50 fine-tuning \cite{he2016deep,cui2017kernel} & 448$\times$448 & 84.5 \\
+Kernel Pooling (ResNet-50) \cite{cui2017kernel} & 448$\times$448 & 86.2 \\
+\midrule
+Ours (Scratch CNN, regularised) & 224$\times$224 & 51.24 \\
+Ours (ResNet-18) & 224$\times$224 & 71.49 \\
+\textbf{Ours (ResNet-50, regularised)} & \textbf{224$\times$224} & \textbf{83.81} \\
+\bottomrule
+\end{tabular}
+\end{table}
+Our regularised ResNet-50 reaches 83.81\% top-1 (95.74\% top-5, 83.69\% macro-F1),
+within 0.7 points of the standard 448$\times$448 ResNet-50 baseline despite
+training at 224$\times$224 resolution (4$\times$ fewer pixels per image) and
+holding out 600 of the 5{,}994 training images for validation. The remaining
+2.4-point gap to Kernel Pooling comes from higher-order pooling and 448$\times$448
+resolution.
 
 \section{Colorization — Published Results}
 \begin{table}[H]
@@ -750,6 +831,25 @@ Captioning (round 2) & \textbf{caption\_attention\_grid\_t2} & \textbf{0.9131} &
 \end{table}
 
 Colorization test PSNR unchanged at 23.1605 dB (round-1 winner retained).
+
+\section{Qualitative Outputs (Test Split)}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/colorize_resnet50_random_t4_test_grid.png}
+\caption{Final colorization model (\texttt{colorize\_resnet50\_random\_t4}) on
+eight test images: grayscale $L$ input (top), predicted RGB (middle), and
+ground-truth RGB (bottom).}
+\label{fig:colorization_qualitative_test}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/caption_attention_test_samples.png}
+\caption{Final captioning model (\texttt{caption\_attention\_grid\_t2}, beam
+size 5) on four test images: generated caption (\emph{Pred}) next to three
+human reference captions (\emph{Ref 1--3}).}
+\label{fig:captioning_qualitative_test}
+\end{figure}
 
 \chapter{Failures and Limitations}
 \label{ch:failures}

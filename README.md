@@ -368,9 +368,6 @@ PYTHONPATH=. .venv/bin/python scripts/selection_noise.py
 # Grad-CAM figures of the two Milestone 1 encoders
 PYTHONPATH=. .venv/bin/python scripts/make_gradcam_report.py
 
-# the folder that goes to Google Drive (every model, slimmed down)
-PYTHONPATH=. .venv/bin/python scripts/prepare_drive_upload.py --slim
-
 # the submission archive (the team number decides the name: TeamXX.zip)
 bash scripts/package_submission.sh <team_number>
 ```
