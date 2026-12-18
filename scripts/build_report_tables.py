@@ -238,10 +238,22 @@ def _read_trials(path: Path) -> List[Dict[str, str]]:
         return list(csv.DictReader(f))
 
 
+def _tuning_methods(task: str):
+    """The search methods that have a trial CSV for this task.
+
+    Optuna is only listed when its trial file exists, so tasks that were
+    never searched with it keep their two-method tables.
+    """
+    methods = [("grid", "Grid search"), ("random", "Random search")]
+    if (TUNING_DIR / task / "optuna_search_trials.csv").exists():
+        methods.append(("optuna", "Optuna (TPE)"))
+    return methods
+
+
 def tuning_table(task: str) -> str:
-    """One table per task: every trial of both search methods."""
+    """One table per task: every trial of every search method."""
     lines: List[str] = []
-    for method, label in (("grid", "Grid search"), ("random", "Random search")):
+    for method, label in _tuning_methods(task):
         trials = _read_trials(TUNING_DIR / task / f"{method}_search_trials.csv")
         lines.append(f"**{label}**\n")
         if not trials:
@@ -277,7 +289,7 @@ def tuning_summary_table(task: str) -> str:
         "|---|---:|---:|---:|---:|",
     ]
     metric = TUNING_METRIC.get(task, "val_acc")
-    for method, label in (("grid", "Grid search"), ("random", "Random search")):
+    for method, label in _tuning_methods(task):
         trials = _read_trials(TUNING_DIR / task / f"{method}_search_trials.csv")
         if not trials:
             lines.append(f"| {label} | 0 | - | - | - |")
@@ -703,7 +715,7 @@ def tuning_table_latex(task: str) -> str:
     metric = TUNING_METRIC.get(task, "val_acc")
     metric_label = TUNING_METRIC_LABEL[metric]
     lines = []
-    for method, label in (("grid", "Grid search"), ("random", "Random search")):
+    for method, label in _tuning_methods(task):
         trials = _read_trials(TUNING_DIR / task / f"{method}_search_trials.csv")
         lines.append(f"\\subsection*{{{label}}}")
         if not trials:
@@ -735,7 +747,7 @@ def tuning_summary_table_latex(task: str) -> str:
         r"Search & Trials & Best metric & Mean metric & Total time (h) \\",
         r"\midrule",
     ]
-    for method, label in (("grid", "Grid search"), ("random", "Random search")):
+    for method, label in _tuning_methods(task):
         trials = _read_trials(TUNING_DIR / task / f"{method}_search_trials.csv")
         if not trials:
             lines.append(f"{label} & 0 & - & - & - \\\\")

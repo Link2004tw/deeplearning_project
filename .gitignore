@@ -7,6 +7,7 @@ venv/
 
 # datasets and model artifacts
 data/cub/
+*.pt
 outputs/checkpoints/*
 !outputs/checkpoints/.gitkeep
 outputs/logs/*

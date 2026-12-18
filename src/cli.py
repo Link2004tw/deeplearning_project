@@ -19,7 +19,7 @@ from src.visualization import (
 )
 from src.visualization.gradcam import GradCAM
 from src.visualization.gradcam_report import generate_gradcam_grid, compare_models_gradcam
-from src.tuning import SearchSpace, GridSearcher, RandomSearcher, compare_searchers
+from src.tuning import SearchSpace, GridSearcher, RandomSearcher, OptunaSearcher, compare_searchers
 from src.utils.checkpoint_config import load_state_dict, merge_checkpoint_config
 from src.utils.seed import seed_everything
 
@@ -345,6 +345,27 @@ def _tuning_base_config(tuning_cfg: dict) -> dict:
     return base_cfg
 
 
+def best_epoch_metrics(history: dict, monitor: str = "val_acc") -> dict:
+    """The trial score: the metrics of the *best* validation epoch.
+
+    A trial is scored the way the project selects a checkpoint (ADR-0011):
+    by its best validation epoch, not its last one. With early stopping the
+    last epoch lies up to ``patience`` epochs after the best one, so scoring
+    it would penalise exactly the trials that stopped early. ``val_f1`` is
+    taken from the same epoch, so the two numbers describe one checkpoint.
+    """
+    values = history.get(monitor) or []
+    if not values:
+        return {"val_acc": 0.0, "val_f1": 0.0, "best_epoch": 0}
+    best = max(range(len(values)), key=lambda i: values[i])
+    f1_values = history.get("val_f1") or []
+    return {
+        "val_acc": float(history["val_acc"][best]) if history.get("val_acc") else 0.0,
+        "val_f1": float(f1_values[best]) if best < len(f1_values) else 0.0,
+        "best_epoch": best + 1,
+    }
+
+
 def cmd_tune(args):
     """Hyperparameter tuning for classification."""
     cfg = load_config(args.config)
@@ -357,7 +378,6 @@ def cmd_tune(args):
     num_classes = meta["num_classes"]
 
     search_space = _load_search_space(args.config)
-    tracker = get_tracker(base_cfg, task="classification")
 
     def build_and_train(trial_cfg, trial_id=0):
         trial_cfg = copy.deepcopy(trial_cfg)
@@ -387,25 +407,47 @@ def cmd_tune(args):
             train_loader, val_loader = base_train_loader, base_val_loader
             reset_loader_seed(train_loader, seed)
         model = build_model(trial_cfg, num_classes, device)
-        trainer = Trainer(
-            model,
-            train_loader,
-            val_loader,
-            trial_cfg["train"],
-            tracker,
-            full_config=trial_cfg,
-        )
-        history = trainer.fit()
-        return {
-            "val_acc": history["val_acc"][-1],
-            "val_f1": history.get("val_f1", [0])[-1],
-        }
+        trial_tracker = get_tracker(trial_cfg, task="classification")
+        try:
+            if trial_tracker:
+                trial_tracker.log_params(
+                    {**trial_cfg, "search": method, "trial_id": trial_id}
+                )
+            trainer = Trainer(
+                model,
+                train_loader,
+                val_loader,
+                trial_cfg["train"],
+                trial_tracker,
+                full_config=trial_cfg,
+            )
+            # A trial that was interrupted continues from its last checkpoint
+            # (the searcher already skips trials that have a CSV row); a trial
+            # that never ran starts from scratch.
+            last_ckpt = Path(trial_cfg["train"]["output_dir"]) / "last.pt"
+            history = trainer.fit(
+                resume_from=str(last_ckpt) if last_ckpt.exists() else None
+            )
+            metrics = best_epoch_metrics(history)
+            if trial_tracker:
+                trial_tracker.log_metrics(
+                    {
+                        "best_val_acc": metrics["val_acc"],
+                        "best_val_f1": metrics["val_f1"],
+                        "best_epoch": metrics["best_epoch"],
+                    },
+                    step=int(metrics.get("best_epoch", 0)),
+                )
+            return metrics
+        finally:
+            if trial_tracker:
+                trial_tracker.finish()
 
     search_cfg = cfg.get("search") or {}
     method = search_cfg.get("method", "grid")
     output_dir = search_cfg.get("output_dir", "outputs/tuning")
     if method == "grid":
-        searcher = GridSearcher(search_space, tracker)
+        searcher = GridSearcher(search_space)
         results = searcher.run(
             base_cfg,
             build_and_train,
@@ -413,8 +455,18 @@ def cmd_tune(args):
             output_dir=output_dir,
             metric_names=["val_acc", "val_f1"],
         )
+    elif method == "optuna":
+        searcher = OptunaSearcher(search_space, seed=search_cfg.get("seed", 42))
+        n_trials = search_cfg.get("n_trials", 20)
+        results = searcher.run(
+            base_cfg,
+            build_and_train,
+            n_trials,
+            output_dir=output_dir,
+            metric_names=["val_acc", "val_f1"],
+        )
     else:
-        searcher = RandomSearcher(search_space, tracker, seed=search_cfg.get("seed", 42))
+        searcher = RandomSearcher(search_space, seed=search_cfg.get("seed", 42))
         n_trials = search_cfg.get("n_trials", 20)
         results = searcher.run(
             base_cfg,
@@ -471,6 +523,16 @@ def cmd_tune_colorization(args):
             base_cfg,
             build_and_train,
             n_trials=search_cfg.get("n_trials"),
+            output_dir=output_dir,
+            metric_names=["psnr", "val_loss", "ssim"],
+        )
+    elif method == "optuna":
+        searcher = OptunaSearcher(search_space, tracker, seed=search_cfg.get("seed", 42))
+        n_trials = search_cfg.get("n_trials", 6)
+        results = searcher.run(
+            base_cfg,
+            build_and_train,
+            n_trials,
             output_dir=output_dir,
             metric_names=["psnr", "val_loss", "ssim"],
         )
@@ -532,6 +594,16 @@ def cmd_tune_captioning(args):
             base_cfg,
             build_and_train,
             n_trials=search_cfg.get("n_trials"),
+            output_dir=output_dir,
+            metric_names=["bleu4", "bleu1", "val_loss"],
+        )
+    elif method == "optuna":
+        searcher = OptunaSearcher(search_space, tracker, seed=search_cfg.get("seed", 42))
+        n_trials = search_cfg.get("n_trials", 6)
+        results = searcher.run(
+            base_cfg,
+            build_and_train,
+            n_trials,
             output_dir=output_dir,
             metric_names=["bleu4", "bleu1", "val_loss"],
         )
