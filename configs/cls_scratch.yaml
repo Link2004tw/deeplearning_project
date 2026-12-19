@@ -6,7 +6,7 @@ data:
   root: data/cub
   image_size: 256
   batch_size: 32
-  num_workers: 0
+  num_workers: 4
   val_split: 0.1
   subset: null
   augmentation:
