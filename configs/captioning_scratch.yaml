@@ -1,0 +1,70 @@
+# Captioning - frozen ScratchCNN encoder (our M1-trained encoder) + LSTM decoder.
+#
+# Run: python -m src.cli train --task captioning --config configs/captioning_scratch.yaml
+run_name: caption_scratch
+seed: 42
+
+data:
+  root: data/cub
+  image_size: 256
+  batch_size: 64
+  num_workers: 4
+  val_split: 0.1
+  subset: null
+  max_len: 30
+  min_freq: 3
+  encoder: scratch_cnn
+  encoder_checkpoint: outputs/checkpoints/scratch_cnn/best.pt
+  encoder_kwargs:
+    pretrained: false
+    feature_dim: 512
+  embedding_batch_size: 32
+  cache_dir: outputs/cache/captioning
+
+model:
+  encoder: scratch_cnn
+  encoder_checkpoint: outputs/checkpoints/scratch_cnn/best.pt
+  decoder: lstm
+  decoder_kwargs:
+    embed_dim: 256
+    hidden_dim: 512
+    num_layers: 1
+    dropout: 0.5
+
+# Decoding (ADR-0026): beam search instead of greedy decoding. The beam size
+# and the length normalisation are part of the model, so the validation
+# metric, the reported numbers and the predictions all use the same decoder.
+generation:
+  beam_size: 5
+  length_norm_alpha: 1.0
+
+train:
+  run_name: caption_scratch
+  output_dir: outputs/checkpoints/caption_scratch
+  epochs: 30
+  optimizer: adamw
+  lr: 0.001
+  weight_decay: 0.0001
+  scheduler: cosine
+  min_lr: 0.00001
+  warmup_epochs: 2
+  amp: true
+  grad_clip: 1.0
+  max_len: 30
+  artifact_every: 5
+  early_stopping:
+    monitor: val_loss
+    mode: min
+    patience: 8
+    min_epochs: 5
+  # The checkpoint that is reported is the best one of the metric we report
+  # (BLEU-4 on the validation split); the early stopping keeps watching the
+  # cross-entropy, which is far smoother (ADR-0025).
+  select_metric:
+    name: bleu4
+    mode: max
+
+tracking:
+  backend: mlflow
+  experiment: cub200-captioning
+  run_name: caption_scratch

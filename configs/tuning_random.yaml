@@ -1,17 +1,28 @@
-lr:
-  type: log_uniform
-  low: 0.00001
-  high: 0.01
+# Classification hyperparameter search - random (Task 1, Milestone 1).
+#
+# Same parameters, bounds and per-trial budget (30 epochs) as
+# tuning_grid.yaml, and the same number of trials (6), so the comparison is
+# fair: the only difference is how the points are chosen.
+#
+# Run: python -m src.cli tune --task classification --config configs/tuning_random.yaml
+base_config: configs/cls_scratch.yaml
 
-batch_size:
-  type: categorical
-  values: [32, 64]
+budget:
+  epochs: 30
+  subset: null
 
-weight_decay:
-  type: log_uniform
-  low: 0.00001
-  high: 0.001
+search:
+  method: random
+  seed: 42
+  n_trials: 6
+  output_dir: outputs/tuning/classification
 
-optimizer:
-  type: categorical
-  values: ["adam", "sgd"]
+search_space:
+  train.lr:
+    type: log_uniform
+    low: 0.003
+    high: 0.03
+  train.weight_decay:
+    type: log_uniform
+    low: 0.0005
+    high: 0.002

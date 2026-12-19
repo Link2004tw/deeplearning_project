@@ -1,0 +1,26 @@
+# Colorization hyperparameter search - random.
+#
+# Same budget as the grid search so the comparison is fair (ADR-0002):
+# full data, full epochs, 6 trials drawn from the same ranges.
+#
+# Run: python -m src.cli tune --task colorization --config configs/tuning_colorization_random.yaml
+base_config: configs/colorization_resnet50.yaml
+
+budget:
+  epochs: null
+  subset: null
+
+search:
+  method: random
+  seed: 42
+  n_trials: 6
+  output_dir: outputs/tuning/colorization
+
+search_space:
+  train.lr:
+    type: log_uniform
+    low: 0.0001
+    high: 0.001
+  train.backbone_lr_mult:
+    type: categorical
+    values: [0.1, 0.3]

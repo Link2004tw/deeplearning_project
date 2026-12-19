@@ -1,5 +1,3 @@
-"""Tracker interface and MLflow implementation."""
-
 import math
 from abc import ABC, abstractmethod
 from typing import Any, Dict, Optional
@@ -21,7 +19,6 @@ def _flatten_params(params: Dict[str, Any], prefix: str = "") -> Dict[str, Any]:
 
 
 class Tracker(ABC):
-    """Base tracker interface."""
 
     @abstractmethod
     def log_params(self, params: Dict[str, Any]) -> None:
@@ -41,7 +38,6 @@ class Tracker(ABC):
 
 
 class MLflowTracker(Tracker):
-    """MLflow implementation with lazy import and nested-parameter flattening."""
 
     def __init__(
         self,
@@ -60,6 +56,8 @@ class MLflowTracker(Tracker):
         if tracking_uri is not None:
             mlflow.set_tracking_uri(tracking_uri)
         mlflow.set_experiment(experiment_name)
+        if self._mlflow.active_run() is not None:
+            self._mlflow.end_run()
         self._run = mlflow.start_run(run_name=run_name, tags=tags)
         self.run_id = self._run.info.run_id
 
@@ -86,7 +84,6 @@ class MLflowTracker(Tracker):
 
 
 class WandbTracker(Tracker):
-    """Weights & Biases implementation placeholder."""
 
     def __init__(
         self,
@@ -110,7 +107,6 @@ class WandbTracker(Tracker):
 
 
 def get_tracker(backend: str, **kwargs) -> Optional[Tracker]:
-    """Factory function to get a tracker by name."""
     name = str(backend).lower()
     if name in {"", "none", "null"}:
         return None
@@ -119,3 +115,24 @@ def get_tracker(backend: str, **kwargs) -> Optional[Tracker]:
     if name == "wandb":
         return WandbTracker(**kwargs)
     raise ValueError(f"Unknown tracker backend: {backend}")
+
+
+def build_tracker_from_config(
+    cfg: Dict[str, Any],
+    task: str = "classification",
+) -> Optional[Tracker]:
+
+    tracking = cfg.get("tracking", {}) or {}
+    backend = tracking.get("backend", "mlflow")
+    if str(backend).lower() in {"", "none", "null"}:
+        return None
+    tags = dict(tracking.get("tags") or {})
+    tags.setdefault("task", task)
+    if backend == "mlflow":
+        return MLflowTracker(
+            experiment_name=tracking.get("experiment", "cub200"),
+            run_name=tracking.get("run_name") or cfg.get("run_name"),
+            tracking_uri=tracking.get("tracking_uri"),
+            tags=tags,
+        )
+    return None

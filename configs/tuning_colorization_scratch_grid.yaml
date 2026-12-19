@@ -1,0 +1,29 @@
+# Improvement round (ADR-0027): colorization with the **scratch** backbone.
+#
+# The round-1 search only tuned the pretrained ResNet50 backbone. The scratch
+# backbone won the backbone comparison (23.23 vs 22.94 dB validation PSNR) on
+# the base config's learning rate, so it deserves its own search.
+#
+# Full-budget trials (ADR-0002): the grid has 4 cells (learning rate x
+# decoder width) and every trial trains on the full train split for the full
+# 30 epochs.
+#
+# Run: python -m src.cli tune --task colorization --config configs/tuning_colorization_scratch_grid.yaml
+base_config: configs/colorization_scratch.yaml
+
+budget:
+  epochs: null      # null = use the base config's epoch count (full budget)
+  subset: null      # null = full training split
+
+search:
+  method: grid
+  n_trials: null    # null = run the whole grid (4 cells)
+  output_dir: outputs/tuning/colorization_scratch
+
+search_space:
+  train.lr:
+    type: categorical
+    values: [0.0005, 0.0008]
+  model.decoder_kwargs.base_width:
+    type: categorical
+    values: [64, 96]

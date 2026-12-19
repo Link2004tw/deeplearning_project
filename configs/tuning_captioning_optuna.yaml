@@ -1,0 +1,31 @@
+# Captioning hyperparameter search - Optuna (TPE).
+#
+# Same space as the grid/random searches (ADR-0002), but the sampler is the
+# Optuna tree-structured Parzen estimator: each trial is chosen from the
+# distribution of the best trials so far, so the search concentrates on the
+# promising region instead of sampling uniformly.
+#
+# The study is persisted in outputs/tuning/captioning/optuna_study.db, so an
+# interrupted search resumes where it stopped.
+#
+# Run: python -m src.cli tune --task captioning --config configs/tuning_captioning_optuna.yaml
+base_config: configs/captioning_resnet50.yaml
+
+budget:
+  epochs: null
+  subset: null
+
+search:
+  method: optuna
+  seed: 42
+  n_trials: 6
+  output_dir: outputs/tuning/captioning
+
+search_space:
+  train.lr:
+    type: log_uniform
+    low: 0.0003
+    high: 0.003
+  model.decoder_kwargs.hidden_dim:
+    type: categorical
+    values: [256, 512]

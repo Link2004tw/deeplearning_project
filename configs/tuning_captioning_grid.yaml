@@ -1,0 +1,27 @@
+# Captioning hyperparameter search - grid.
+#
+# Full-budget trials (ADR-0002). The frozen encoder makes these trials cheap:
+# only the LSTM decoder is trained.
+#
+# The grid has 6 cells: decoder learning rate x hidden width. The number of
+# LSTM layers and the weight decay stay at the base config's values.
+#
+# Run: python -m src.cli tune --task captioning --config configs/tuning_captioning_grid.yaml
+base_config: configs/captioning_resnet50.yaml
+
+budget:
+  epochs: null
+  subset: null
+
+search:
+  method: grid
+  n_trials: null
+  output_dir: outputs/tuning/captioning
+
+search_space:
+  train.lr:
+    type: categorical
+    values: [0.0003, 0.001, 0.003]
+  model.decoder_kwargs.hidden_dim:
+    type: categorical
+    values: [256, 512]

@@ -1,10 +1,9 @@
-"""BaseEncoder stub for classification."""
+from typing import List
 
 import torch
 import torch.nn as nn
 
 class BaseEncoder(nn.Module):
-    """Base encoder interface: forward -> features, feature_dim, cam_target_layer()."""
 
     def __init__(self, feature_dim: int):
         super().__init__()
@@ -12,6 +11,10 @@ class BaseEncoder(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         raise NotImplementedError
+
+    def feature_maps(self, x: torch.Tensor) -> List[torch.Tensor]:
+
+        return [self.forward(x)]
 
     def cam_target_layer(self) -> nn.Module:
         raise NotImplementedError

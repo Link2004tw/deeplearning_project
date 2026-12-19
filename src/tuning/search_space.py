@@ -1,5 +1,3 @@
-
-
 from typing import Dict, List, Any, Optional, Union
 from dataclasses import dataclass, field 
 from enum import Enum 
@@ -30,10 +28,28 @@ class ParamSpec:
                 raise ValueError(f"{self.param_type.value} param requires 'low' and 'high'")
 
 
-class SearchSpace: 
+class SearchSpace:
     def __init__(self, params: Dict[str, ParamSpec]):
         self.params = params
 
+    @staticmethod
+    def apply_params(base_cfg: Dict[str, Any], params: Dict[str, Any]) -> Dict[str, Any]:
+
+        import copy
+
+        result = copy.deepcopy(base_cfg)
+        for key, value in params.items():
+            if "." in key:
+                parts = key.split(".")
+                target = result
+                for part in parts[:-1]:
+                    if not isinstance(target.get(part), dict):
+                        target[part] = {}
+                    target = target[part]
+                target[parts[-1]] = value
+            else:
+                result[key] = value
+        return result
 
     @classmethod
     def from_yaml(cls, path: str) -> "SearchSpace":
@@ -103,7 +119,7 @@ class SearchSpace:
                     num=int((np.log10(spec.high) - np.log10(spec.low)) / spec.step) + 1
                 ).tolist()
                 param_values.append(values)
-        
+
         configs = []
         for combo in itertools.product(*param_values):
             configs.append(dict(zip(param_names, combo)))
@@ -111,7 +127,6 @@ class SearchSpace:
 
     def sample_config(self, rng: Any) -> Dict[str, Any]:
         import numpy as np 
-
 
         config = {}
         for name, spec in self.params.items():
@@ -126,8 +141,5 @@ class SearchSpace:
                     config[name] = rng.uniform(spec.low, spec.high)
             elif spec.param_type == ParamType.LOG_UNIFORM:
                 config[name] = 10 ** rng.uniform(np.log10(spec.low), np.log10(spec.high))
-            
-        return config 
 
-    
-            
+        return config

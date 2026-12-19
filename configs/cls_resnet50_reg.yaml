@@ -1,0 +1,71 @@
+# ResNet50 + regularization.
+#
+# The "simple" config reaches 81.01% test but memorizes the training set
+# (99.7% train vs 78.8% val, train loss 0.014 vs val loss 1.49) and its val
+# accuracy is flat after epoch ~16. It also ran with *no* regularization at
+# all: no dropout, no label smoothing, no mixup, weight decay 1e-4, and BN
+# statistics updated from batches of 4.
+#
+# This config adds exactly those, plus RandomErasing. Kept separate from
+# cls_resnet50_simple.yaml so the 81.01% baseline stays reproducible.
+#
+# Run: python -m src.cli train --config configs/cls_resnet50_reg.yaml
+run_name: resnet50_reg
+seed: 42
+tta: true
+
+data:
+  root: data/cub
+  image_size: 224
+  batch_size: 4
+  num_workers: 0
+  val_split: 0.1
+  subset: null
+  augmentation:
+    # Wider crop range: the remaining errors are sibling species (gulls,
+    # flycatchers, terns) where the discriminative detail isn't always centred.
+    crop_min_scale: 0.5
+    flip_prob: 0.5
+    rotation_deg: 15
+    color_jitter: 0.3
+    random_erasing: 0.25
+
+model:
+  encoder: resnet50
+  num_classes: 200
+  dropout: 0.3          # absent from cls_resnet50_simple.yaml -> was 0.0
+  encoder_kwargs:
+    pretrained: true
+    freeze: none
+
+train:
+  run_name: resnet50_reg
+  output_dir: outputs/checkpoints/resnet50_reg
+  epochs: 35             # regularized models converge later than memorizing ones
+  optimizer: adamw
+  lr: 0.0003
+  weight_decay: 0.0005   # was 1e-4
+  scheduler: cosine
+  min_lr: 0.00001
+  amp: true
+  # NOTE: do NOT set freeze_bn here. Keeping BN statistics frozen while their
+  # weights still train collapses the backbone within ~150 steps: activations
+  # decay to exactly 0, loss pins at ln(200) and accuracy stays at chance.
+  # BN in train mode renormalizes every batch and prevents that. Verified with
+  # an A/B run: freeze_bn=true -> feature_std 0.0, loss 5.2988; false -> 0.369, loss 2.44.
+  label_smoothing: 0.1   # was 0.0
+  mixup_alpha: 0.2       # was 0.0
+  cutmix_alpha: 0.0
+  grad_clip: 1.0
+  gradient_accumulation_steps: 4
+  early_stopping:
+    monitor: val_acc
+    mode: max
+    patience: 12
+    min_delta: 0.001
+    min_epochs: 8        # was 5; regularization slows the early epochs down
+
+tracking:
+  backend: mlflow
+  experiment: cub200-classification
+  run_name: resnet50_reg

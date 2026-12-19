@@ -1,0 +1,41 @@
+\subsection*{Grid search}
+\begin{tabular}{llcc}
+\toprule
+Trial & Parameters & BLEU-4 & Time (min) \\
+\midrule
+0 & model.decoder\_kwargs.hidden\_dim=256, train.lr=0.0003 & 0.558 & 10.2 \\
+1 & model.decoder\_kwargs.hidden\_dim=512, train.lr=0.0003 & 0.634 & 10.0 \\
+2 & model.decoder\_kwargs.hidden\_dim=256, train.lr=0.001 & 0.572 & 10.4 \\
+3 & model.decoder\_kwargs.hidden\_dim=512, train.lr=0.001 & 0.624 & 5.9 \\
+4 & model.decoder\_kwargs.hidden\_dim=256, train.lr=0.003 & 0.548 & 7.3 \\
+5 & model.decoder\_kwargs.hidden\_dim=512, train.lr=0.003 & 0.601 & 5.6 \\
+\bottomrule
+\end{tabular}
+
+\subsection*{Random search}
+\begin{tabular}{llcc}
+\toprule
+Trial & Parameters & BLEU-4 & Time (min) \\
+\midrule
+0 & model.decoder\_kwargs.hidden\_dim=512, train.lr=0.0017826960544184954 & 0.595 & 5.4 \\
+1 & model.decoder\_kwargs.hidden\_dim=256, train.lr=0.00216630286773814 & 0.570 & 7.3 \\
+2 & model.decoder\_kwargs.hidden\_dim=256, train.lr=0.001494477165671489 & 0.557 & 12.7 \\
+3 & model.decoder\_kwargs.hidden\_dim=256, train.lr=0.0028362441058042294 & 0.571 & 9.1 \\
+4 & model.decoder\_kwargs.hidden\_dim=512, train.lr=0.0017308560750108767 & 0.609 & 5.6 \\
+5 & model.decoder\_kwargs.hidden\_dim=512, train.lr=0.00040293490202588647 & 0.628 & 7.1 \\
+\bottomrule
+\end{tabular}
+
+\subsection*{Optuna (TPE)}
+\begin{tabular}{llcc}
+\toprule
+Trial & Parameters & BLEU-4 & Time (min) \\
+\midrule
+0 & model.decoder\_kwargs.hidden\_dim=256, train.lr=0.0007106591851092234 & 0.573 & 15.2 \\
+1 & model.decoder\_kwargs.hidden\_dim=256, train.lr=0.0011906379991333106 & 0.561 & 17.7 \\
+2 & model.decoder\_kwargs.hidden\_dim=256, train.lr=0.0003429295162893966 & 0.582 & 17.5 \\
+3 & model.decoder\_kwargs.hidden\_dim=512, train.lr=0.0015317709628184257 & 0.577 & 16.4 \\
+4 & model.decoder\_kwargs.hidden\_dim=256, train.lr=0.0020396887264773375 & 0.554 & 14.5 \\
+5 & model.decoder\_kwargs.hidden\_dim=512, train.lr=0.0004576418837415782 & 0.575 & 17.2 \\
+\bottomrule
+\end{tabular}
