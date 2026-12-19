@@ -90,7 +90,4 @@ def _build_resnet50(
     )
 
 
-@register_encoder("efficientnet_b0")
-def _build_efficientnet_b0(feature_dim: int = 1280, pretrained: bool = True) -> BaseEncoder:
-    from .efficientnet import EfficientNetEncoder
-    return EfficientNetEncoder(feature_dim=feature_dim, pretrained=pretrained)
+
