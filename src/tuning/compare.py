@@ -11,7 +11,7 @@ import json
 @dataclass
 class TrialResult: 
     trial_id: int 
-    search_type: str # ya grid ya random
+    search_type: str 
     params: Dict[str, Any]
     metrics: Dict[str, float]
 
@@ -24,26 +24,34 @@ class TrialResult:
         }
 
 def load_trials(csv_path: str) -> List[TrialResult]:
+
     df = pd.read_csv(csv_path)
     trials = []
-    param_cols = [c for c in df.columns if c not in ["trial_id", "search_type", "val_acc", "val_f1", "time_s"]]
+    fixed = {"trial_id", "search_type", "time_s", "params"}
     for _, row in df.iterrows():
-        params = {
-            col: row[col] for col in param_cols
-        } 
+        if "params" in df.columns and isinstance(row["params"], str):
+            try:
+                params = json.loads(row["params"])
+            except json.JSONDecodeError:
+                params = {}
+        else:
+            params = {c: row[c] for c in df.columns if c not in fixed}
         metrics = {
-            "val_acc": row["val_acc"],
-            "val_f1": row["val_f1"],
-            "time_s": row["time_s"],
+            c: row[c]
+            for c in df.columns
+            if c not in fixed and c not in params
         }
-        trials.append(TrialResult(
-            trial_id=int(row["trial_id"]),
-            search_type=row["search_type"],
-            params=params,
-            metrics=metrics,
-        ))
+        metrics["time_s"] = row["time_s"]
+        trials.append(
+            TrialResult(
+                trial_id=int(row["trial_id"]),
+                search_type=row["search_type"],
+                params=params,
+                metrics=metrics,
+            )
+        )
 
-    return trials 
+    return trials
 
 def compare_searchers(
         grid_results: List[TrialResult],
@@ -85,7 +93,6 @@ def compare_searchers(
     summary["grid"]["best_params"] = grid_df.loc[best_grid_idx, "params"]
     summary["random"]["best_params"] = random_df.loc[best_random_idx, "params"]
 
-    # Save summary JSON
     with open(os.path.join(output_dir, "tuning_comparison.json"), "w") as f:
         json.dump(summary, f, indent=2)
 
@@ -99,10 +106,8 @@ def compare_searchers(
     })
     comparison_df.to_csv(os.path.join(output_dir, "tuning_comparison.csv"), index=False)
 
-    # Plot 1: Best score vs trial number
     fig, axes = plt.subplots(1, 2, figsize=(12, 5))
 
-    # Grid: cumulative best
     grid_cummax = grid_df[metric].cummax()
     axes[0].plot(range(1, len(grid_cummax) + 1), grid_cummax, marker="o", label="Grid", color="tab:blue")
     random_cummax = random_df[metric].cummax()
@@ -113,7 +118,6 @@ def compare_searchers(
     axes[0].legend()
     axes[0].grid(True, alpha=0.3)
 
-    # Plot 2: Score distribution
     axes[1].hist(grid_df[metric], alpha=0.5, label="Grid", bins=10, density=True, color="tab:blue")
     axes[1].hist(random_df[metric], alpha=0.5, label="Random", bins=10, density=True, color="tab:orange")
     axes[1].set_xlabel(metric)
@@ -126,15 +130,22 @@ def compare_searchers(
     fig.savefig(os.path.join(output_dir, "tuning_comparison.png"), dpi=200, bbox_inches="tight")
     plt.close(fig)
 
-    # Plot 3: Parameter importance (for random search - correlation with metric)
     if len(random_df) > 5:
-        param_cols = [c for c in random_df.columns if c not in ["trial_id", "search_type", "val_acc", "val_f1", "time_s", "params"]]
+        param_cols = []
+        for _, row in random_df.iterrows():
+            if isinstance(row.get("params"), dict):
+                param_cols.extend(row["params"].keys())
+        param_cols = sorted(set(param_cols))
         if param_cols:
+            flat_params = pd.json_normalize(random_df["params"])
             fig, axes = plt.subplots(1, len(param_cols), figsize=(4 * len(param_cols), 4))
             if len(param_cols) == 1:
                 axes = [axes]
             for ax, param in zip(axes, param_cols):
-                ax.scatter(random_df[param], random_df[metric], alpha=0.6)
+                if param not in flat_params.columns:
+                    ax.set_visible(False)
+                    continue
+                ax.scatter(flat_params[param], random_df[metric], alpha=0.6)
                 ax.set_xlabel(param)
                 ax.set_ylabel(metric)
                 ax.set_title(f"{param} vs {metric}")
@@ -144,5 +155,3 @@ def compare_searchers(
             plt.close(fig)
 
     return summary
-
-

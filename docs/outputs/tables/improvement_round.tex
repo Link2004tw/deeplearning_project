@@ -1,0 +1,31 @@
+\subsection*{colorization --- selection metric: psnr (validation)}
+\begin{tabular}{lccc}
+\toprule
+Candidate & Round & PSNR & $\Delta$ vs. round 1 \\
+\midrule
+tuning/random: train.backbone\_lr\_mult=0.3, train.lr=0.0005769520250036253 & round 1 (best) & 23.3355 & - \\
+improvement/variants: train.lr=0.0003 & improvement & 23.2969 & -0.0386 \\
+improvement/variants: train.lr=0.000577 & improvement & 23.2914 & -0.0441 \\
+improvement/scratch-search: model.decoder\_kwargs.base\_width=96, train.lr=0.0008 & improvement & 23.0575 & -0.2780 \\
+improvement/scratch-search: model.decoder\_kwargs.base\_width=64, train.lr=0.0008 & improvement & 22.9919 & -0.3437 \\
+improvement/scratch-search: model.decoder\_kwargs.base\_width=64, train.lr=0.0005 & improvement & 22.9465 & -0.3890 \\
+improvement/scratch-search: model.decoder\_kwargs.base\_width=96, train.lr=0.0005 & improvement & 22.4462 & -0.8893 \\
+\bottomrule
+\end{tabular}
+
+\subsection*{captioning --- selection metric: bleu4 (validation)}
+\begin{tabular}{lccc}
+\toprule
+Candidate & Round & BLEU4 & $\Delta$ vs. round 1 \\
+\midrule
+tuning/grid: model.decoder\_kwargs.hidden\_dim=512, train.lr=0.0003 & round 1 (best) & 0.6339 & - \\
+improvement/attention: model.decoder\_kwargs.hidden\_dim=512, train.lr=0.001 & improvement & 0.6432 & +0.0093 \\
+improvement/label-smoothing: train.label\_smoothing=0.1, train.lr=0.0003 & improvement & 0.6374 & +0.0035 \\
+improvement/label-smoothing: train.label\_smoothing=0.2, train.lr=0.0003 & improvement & 0.6176 & -0.0162 \\
+improvement/label-smoothing: train.label\_smoothing=0.1, train.lr=0.001 & improvement & 0.6141 & -0.0198 \\
+improvement/attention: model.decoder\_kwargs.hidden\_dim=1024, train.lr=0.001 & improvement & 0.6097 & -0.0242 \\
+improvement/attention: model.decoder\_kwargs.hidden\_dim=512, train.lr=0.0003 & improvement & 0.6063 & -0.0276 \\
+improvement/label-smoothing: train.label\_smoothing=0.2, train.lr=0.001 & improvement & 0.5980 & -0.0358 \\
+improvement/attention: model.decoder\_kwargs.hidden\_dim=1024, train.lr=0.0003 & improvement & 0.5853 & -0.0486 \\
+\bottomrule
+\end{tabular}

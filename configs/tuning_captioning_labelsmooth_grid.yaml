@@ -1,0 +1,24 @@
+# Improvement round (ADR-0027): captioning with label smoothing - grid.
+#
+# Full-budget trials (ADR-0002). The grid has 4 cells: decoder learning rate
+# x label smoothing. Everything else is the round-1 model.
+#
+# Run: python -m src.cli tune --task captioning --config configs/tuning_captioning_labelsmooth_grid.yaml
+base_config: configs/captioning_labelsmooth.yaml
+
+budget:
+  epochs: null      # null = use the base config's epoch count (full budget)
+  subset: null      # null = full training split
+
+search:
+  method: grid
+  n_trials: null    # null = run the whole grid (4 cells)
+  output_dir: outputs/tuning/captioning_labelsmooth
+
+search_space:
+  train.lr:
+    type: categorical
+    values: [0.0003, 0.001]
+  train.label_smoothing:
+    type: categorical
+    values: [0.1, 0.2]

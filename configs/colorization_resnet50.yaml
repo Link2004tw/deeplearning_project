@@ -1,0 +1,65 @@
+# Colorization - ResNet50 backbone initialized from our M1-trained encoder.
+#
+# Run: python -m src.cli train --task colorization --config configs/colorization_resnet50.yaml
+run_name: colorize_resnet50
+seed: 42
+
+data:
+  root: data/cub
+  image_size: 224
+  batch_size: 8
+  num_workers: 4
+  val_split: 0.1
+  subset: null
+  augmentation:
+    crop_min_scale: 0.6
+    flip_prob: 0.5
+    rotation_deg: 15
+  rebalance_bins: 10
+  rebalance_gamma: 0.5
+  histogram_max_images: 1000
+
+model:
+  encoder: resnet50
+  decoder: unet
+  in_channels: 1
+  # M1 checkpoint: the encoder was trained for 200-way classification and is
+  # reused as the colorization backbone (ADR-0007). The 1-channel stem is
+  # created by averaging this checkpoint's conv1 weights (ADR-0005).
+  checkpoint: outputs/checkpoints/resnet50_reg/best.pt
+  encoder_kwargs:
+    pretrained: true
+    # Partial freeze: layer1-layer3 stay frozen, layer4 + decoder train
+    # (ADR-0006). Use freeze: none to finetune the whole backbone.
+    freeze: partial
+    unfreeze_last_n: 1
+  decoder_kwargs:
+    base_width: 64
+
+train:
+  run_name: colorize_resnet50
+  output_dir: outputs/checkpoints/colorize_resnet50
+  epochs: 30
+  optimizer: adamw
+  lr: 0.0003
+  weight_decay: 0.0001
+  scheduler: cosine
+  min_lr: 0.00001
+  warmup_epochs: 2
+  amp: true
+  grad_clip: 1.0
+  # Lower learning rate for the (mostly frozen) backbone (ADR-0006).
+  discriminative_lr: true
+  backbone_lr_mult: 0.1
+  artifact_every: 5
+  compute_ssim: true
+  early_stopping:
+    monitor: psnr
+    mode: max
+    patience: 8
+    min_epochs: 5
+
+tracking:
+  backend: mlflow
+  experiment: cub200-colorization
+  run_name: colorize_resnet50

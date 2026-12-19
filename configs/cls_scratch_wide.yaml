@@ -1,0 +1,58 @@
+# Example configurable residual ScratchCNN variant.
+#
+# Run: python -m src.cli train --task classification --config configs/cls_scratch_wide.yaml
+#
+# The default published architecture is configs/cls_scratch.yaml. This config
+# changes only the scratch encoder's width; every other setting is inherited
+# from the same training recipe.
+run_name: scratch_cnn_wide
+seed: 42
+
+data:
+  root: data/cub
+  image_size: 256
+  batch_size: 32
+  num_workers: 4
+  val_split: 0.1
+  subset: null
+  augmentation:
+    crop_min_scale: 0.6
+    flip_prob: 0.5
+    rotation_deg: 15
+    color_jitter: 0.4
+    random_erasing: 0.25
+
+model:
+  encoder: scratch_cnn
+  num_classes: 200
+  encoder_kwargs:
+    feature_dim: 512
+    dropout: 0.4
+    stage_widths: [96, 192, 384, 768]
+    blocks_per_stage: 2
+    kernel_size: 3
+    activation: relu
+    batch_norm: true
+
+train:
+  run_name: scratch_cnn_wide
+  output_dir: outputs/checkpoints/scratch_cnn_wide
+  epochs: 150
+  optimizer: sgd
+  lr: 0.01
+  weight_decay: 0.001
+  momentum: 0.9
+  nesterov: true
+  scheduler: cosine
+  warmup_epochs: 5
+  label_smoothing: 0.1
+  mixup_alpha: 0.2
+  amp: true
+  early_stopping:
+    monitor: val_acc
+    patience: 15
+
+tracking:
+  backend: mlflow
+  experiment: cub200-classification
+  run_name: scratch_cnn_wide

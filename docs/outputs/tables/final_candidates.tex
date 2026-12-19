@@ -1,0 +1,61 @@
+\subsection*{colorization --- selection metric: psnr (validation)}
+{\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{cp{7.6cm}lc}
+\toprule
+Rank & Candidate & Source & PSNR \\
+\midrule
+1 & tuning/random: backbone\_lr\_mult=0.3, lr=5.77e-04 \textbf{($\leftarrow$ selected)} & random & 23.3355 \\
+2 & improvement/variants: lr=0.0003 & improvement:variants & 23.2969 \\
+3 & improvement/variants: lr=0.000577 & improvement:variants & 23.2914 \\
+4 & tuning/random: backbone\_lr\_mult=0.1, lr=4.98e-04 & random & 23.2475 \\
+5 & Scratch CNN & backbone & 23.2279 \\
+6 & tuning/random: backbone\_lr\_mult=0.1, lr=9.45e-04 & random & 23.2029 \\
+7 & tuning/random: backbone\_lr\_mult=0.1, lr=7.22e-04 & random & 23.2002 \\
+8 & tuning/grid: backbone\_lr\_mult=0.1, lr=0.0001 & grid & 23.1964 \\
+9 & tuning/grid: backbone\_lr\_mult=0.1, lr=0.001 & grid & 23.1363 \\
+10 & tuning/random: backbone\_lr\_mult=0.3, lr=1.34e-04 & random & 23.1172 \\
+11 & tuning/random: backbone\_lr\_mult=0.3, lr=5.94e-04 & random & 23.0959 \\
+12 & tuning/grid: backbone\_lr\_mult=0.3, lr=0.0001 & grid & 23.0932 \\
+13 & tuning/grid: backbone\_lr\_mult=0.3, lr=0.001 & grid & 23.0627 \\
+14 & improvement/scratch-search: base\_width=96, lr=0.0008 & improvement:scratch-search & 23.0575 \\
+15 & tuning/grid: backbone\_lr\_mult=0.3, lr=0.0003 & grid & 23.0290 \\
+16 & improvement/scratch-search: base\_width=64, lr=0.0008 & improvement:scratch-search & 22.9919 \\
+17 & improvement/scratch-search: base\_width=64, lr=0.0005 & improvement:scratch-search & 22.9465 \\
+18 & ResNet50 (M1 checkpoint) & backbone & 22.9425 \\
+19 & tuning/grid: backbone\_lr\_mult=0.1, lr=0.0003 & grid & 22.9347 \\
+20 & improvement/scratch-search: base\_width=96, lr=0.0005 & improvement:scratch-search & 22.4462 \\
+\bottomrule
+\end{tabular}
+}
+
+\subsection*{captioning --- selection metric: bleu4 (validation)}
+{\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{cp{7.6cm}lc}
+\toprule
+Rank & Candidate & Source & BLEU4 \\
+\midrule
+1 & improvement/attention: hidden\_dim=512, lr=0.001 \textbf{($\leftarrow$ selected)} & improvement:attention & 0.6432 \\
+2 & improvement/label-smoothing: label\_smoothing=0.1, lr=0.0003 & improvement:label-smoothing & 0.6374 \\
+3 & tuning/grid: hidden\_dim=512, lr=0.0003 & grid & 0.6339 \\
+4 & tuning/random: hidden\_dim=512, lr=4.03e-04 & random & 0.6279 \\
+5 & ResNet50 encoder (M1 checkpoint) & backbone & 0.6239 \\
+6 & tuning/grid: hidden\_dim=512, lr=0.001 & grid & 0.6239 \\
+7 & improvement/label-smoothing: label\_smoothing=0.2, lr=0.0003 & improvement:label-smoothing & 0.6176 \\
+8 & improvement/label-smoothing: label\_smoothing=0.1, lr=0.001 & improvement:label-smoothing & 0.6141 \\
+9 & improvement/attention: hidden\_dim=1024, lr=0.001 & improvement:attention & 0.6097 \\
+10 & tuning/random: hidden\_dim=512, lr=1.73e-03 & random & 0.6090 \\
+11 & improvement/attention: hidden\_dim=512, lr=0.0003 & improvement:attention & 0.6063 \\
+12 & tuning/grid: hidden\_dim=512, lr=0.003 & grid & 0.6014 \\
+13 & improvement/label-smoothing: label\_smoothing=0.2, lr=0.001 & improvement:label-smoothing & 0.5980 \\
+14 & tuning/random: hidden\_dim=512, lr=1.78e-03 & random & 0.5948 \\
+15 & Scratch CNN encoder & backbone & 0.5947 \\
+16 & improvement/attention: hidden\_dim=1024, lr=0.0003 & improvement:attention & 0.5853 \\
+17 & tuning/grid: hidden\_dim=256, lr=0.001 & grid & 0.5717 \\
+18 & tuning/random: hidden\_dim=256, lr=2.84e-03 & random & 0.5715 \\
+19 & tuning/random: hidden\_dim=256, lr=2.17e-03 & random & 0.5698 \\
+20 & tuning/grid: hidden\_dim=256, lr=0.0003 & grid & 0.5582 \\
+21 & tuning/random: hidden\_dim=256, lr=1.49e-03 & random & 0.5570 \\
+22 & tuning/grid: hidden\_dim=256, lr=0.003 & grid & 0.5476 \\
+\bottomrule
+\end{tabular}
+}

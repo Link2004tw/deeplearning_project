@@ -39,12 +39,7 @@ Lightweight inference checkpoints are included here:
 
 These contain `model_state_dict`, the full config, class names, image size, encoder name, and best-epoch metadata. They intentionally exclude optimizer and scheduler state, so they are for evaluation/inference, not resuming training.
 
-Full resumable checkpoints remain local:
-
-- `outputs/checkpoints/scratch_cnn/best.pt` (7.2 MB)
-- `outputs/checkpoints/resnet18/best.pt` (129.2 MB)
-
-The ResNet18 full checkpoint exceeds GitHub's 100 MB file limit, which is why the lightweight state-dict version is included.
+The original full resumable checkpoints were pruned after training completed; the lightweight weights above are the retained handoff artifacts.
 
 ## How to evaluate the handoff weights
 

@@ -4,36 +4,52 @@ seed: 42
 
 data:
   root: data/cub
-  image_size: 224
+  image_size: 256
   batch_size: 32
   num_workers: 0
   val_split: 0.1
   subset: null
   augmentation:
-    crop_min_scale: 0.4
+    crop_min_scale: 0.6
     flip_prob: 0.5
-    rotation_deg: 30
-    color_jitter: 0.3
+    rotation_deg: 15
+    color_jitter: 0.4
+    # Occlude a random patch after normalization; off by default in
+    # transform.py so old runs reproduce exactly. Opted in here to stop the
+    # model leaning on one patch (sibling-species confusion in CUB).
+    random_erasing: 0.25
 
 model:
   encoder: scratch_cnn
   num_classes: 200
   encoder_kwargs:
     feature_dim: 512
-    dropout: 0.3
+    dropout: 0.4
+    # Defaults reproduce the published ResNet-8-style model and keep old
+    # checkpoints loadable. Change these values for architecture experiments.
+    stage_widths: [64, 128, 256, 512]
+    blocks_per_stage: 2
+    kernel_size: 3
+    activation: relu
+    batch_norm: true
 
 train:
   run_name: scratch_cnn
   output_dir: outputs/checkpoints/scratch_cnn
-  epochs: 60
-  optimizer: adamw
-  lr: 0.0003
+  epochs: 150
+  optimizer: sgd
+  lr: 0.01
   weight_decay: 0.001
+  momentum: 0.9
+  nesterov: true
   scheduler: cosine
+  warmup_epochs: 5
+  label_smoothing: 0.1
+  mixup_alpha: 0.2
   amp: true
   early_stopping:
     monitor: val_acc
-    patience: 10
+    patience: 15
 
 tracking:
   backend: mlflow

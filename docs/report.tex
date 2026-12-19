@@ -1,0 +1,1068 @@
+\documentclass[10pt,a4paper]{report}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[english]{babel}
+\usepackage{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{tocbibind}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{multirow}
+\usepackage{makecell}
+\usepackage{fontawesome5}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{titling}
+\usepackage{setspace}
+
+% Page geometry
+\geometry{
+    a4paper,
+    left=18mm,
+    right=16mm,
+    top=18mm,
+    bottom=20mm,
+}
+
+% Peach color palette
+\definecolor{peachprimary}{HTML}{C85A32}   % Deep terracotta peach (headings, accents)
+\definecolor{peachdark}{HTML}{7A3219}      % Dark burnt peach (titles, links)
+\definecolor{peachmid}{HTML}{E89874}       % Medium warm peach (rules, borders)
+\definecolor{peachlight}{HTML}{FDF1EA}     % Soft pale peach (callout/formula bg)
+\definecolor{peachsoft}{HTML}{F7DFD2}      % Subtle peach tint (cover accents)
+\definecolor{codebg}{HTML}{FBF6F3}
+\definecolor{codeframe}{HTML}{E89874}
+
+% Course / project metadata macros
+\newcommand{\reportcourse}{}
+\newcommand{\course}[1]{\renewcommand{\reportcourse}{#1}}
+\newcommand{\reportsemester}{}
+\newcommand{\semester}[1]{\renewcommand{\reportsemester}{#1}}
+\newcommand{\reportstudents}{}
+\newcommand{\students}[1]{\renewcommand{\reportstudents}{#1}}
+\newcommand{\reportkeyformula}{}
+\newcommand{\keyformula}[1]{\renewcommand{\reportkeyformula}{#1}}
+
+\course{Deep Learning}
+\semester{Fall 2026}
+\students{%
+    Farida Waleed El Shabrawy (\texttt{23P0230}) \\
+    Lara Sherif (\texttt{23P0251}) \\
+    Fady Joseph (\texttt{23P0124})%
+}
+\keyformula{%
+    \mathbf{z} = f_\theta(\mathbf{x}) \;\longrightarrow\;
+    \begin{cases}
+        \hat{y} = \operatorname{softmax}(W_c \mathbf{z}) & \text{(Phase 1: Classification)} \\[3pt]
+        \hat{\mathbf{C}}_{ab} = g_\phi(F_\theta(\mathbf{x}_L)) & \text{(Phase 2.1: Colorization)} \\[3pt]
+        P(w_t \mid w_{<t}, F_\theta(\mathbf{x})) = \operatorname{softmax}(W_v \mathbf{h}_t) & \text{(Phase 2.2: Captioning)}
+    \end{cases}
+}
+
+% Highlighted peach formula box helper
+\newcommand{\renderkeyformula}{%
+    \noindent\fcolorbox{peachmid}{peachlight}{%
+        \begin{minipage}{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}
+            \vspace{4pt}
+            \centering
+            {\small\bfseries\color{peachdark}KEY FORMULA --- SHARED VISUAL ENCODER ACROSS PHASES 1 \& 2}\\[6pt]
+            $\displaystyle \reportkeyformula$
+            \vspace{4pt}
+        \end{minipage}%
+    }%
+}
+
+% Hyperref setup
+\hypersetup{
+    colorlinks=true,
+    linkcolor=peachdark,
+    citecolor=peachprimary,
+    urlcolor=peachprimary,
+    pdfauthor={Farida Waleed El Shabrawy, Lara Sherif, Fady Joseph},
+    pdftitle={From Pixels to Language: CUB-200-2011 Final Project Report (Phase 1 & Phase 2)},
+    pdfsubject={CSE 485 / CSE 488 Deep Learning — Fall 2026 Final Project Report},
+}
+
+% Code listing style
+\lstdefinestyle{mystyle}{
+    backgroundcolor=\color{codebg},
+    frame=single,
+    framesep=4pt,
+    rulecolor=\color{codeframe},
+    basicstyle=\ttfamily\small,
+    breaklines=true,
+    breakatwhitespace=true,
+    tabsize=4,
+    showstringspaces=false,
+    numbers=left,
+    numberstyle=\tiny\color{peachdark},
+    numbersep=5pt,
+    keywordstyle=\color{peachprimary}\bfseries,
+    commentstyle=\color{gray},
+    stringstyle=\color{peachdark},
+}
+
+% Section formatting (peach palette)
+\titleformat{\chapter}[display]
+    {\normalfont\huge\bfseries\color{peachdark}}
+    {\color{peachprimary}\large\MakeUppercase{\chaptertitlename}\ \thechapter}
+    {8pt}
+    {\Huge\color{peachdark}}
+    [\vspace{4pt}{\color{peachmid}\titlerule[1.2pt]}]
+\titleformat{\section}{\Large\bfseries\color{peachdark}}{\color{peachprimary}\thesection}{0.8em}{}
+\titleformat{\subsection}{\large\bfseries\color{peachprimary}}{\thesubsection}{0.8em}{}
+
+% Header/footer
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[LE,RO]{\color{peachdark}\thepage}
+\fancyhead[LO]{\color{peachdark}\small\leftmark}
+\fancyhead[RE]{\color{peachdark}\small\rightmark}
+\renewcommand{\headrulewidth}{0.6pt}
+\renewcommand{\headrule}{\hbox to\headwidth{\color{peachmid}\leaders\hrule height \headrulewidth\hfill}}
+\renewcommand{\footrulewidth}{0pt}
+
+% Figure defaults
+\captionsetup{font=small, labelfont={bf,color=peachdark}}
+
+% Title info
+\title{From Pixels to Language: CUB-200-2011 Classification, Colorization, and Captioning}
+\author{
+    Farida Waleed El Shabrawy (ID: \texttt{23P0230}) \and
+    Lara Sherif (ID: \texttt{23P0251}) \and
+    Fady Joseph (ID: \texttt{23P0124})
+}
+\date{Team 23 --- Fall 2026}
+
+% Bibliography
+\usepackage[numbers,sort&compress]{natbib}
+\bibliographystyle{ieeetr}
+
+\begin{document}
+
+% Custom Peach Cover Page
+\begin{titlepage}
+    \thispagestyle{empty}
+    \noindent{\color{peachprimary}\rule{\linewidth}{4pt}}
+    \vspace{10pt}
+
+    \begin{center}
+        {\small\scshape\color{peachdark} Ain Shams University \quad$\cdot$\quad Faculty of Engineering \quad$\cdot$\quad i-Credit Hours Engineering Programs}\\[4pt]
+        {\large\bfseries\color{peachprimary} CSE 485 / CSE 488: \reportcourse \quad---\quad \reportsemester}
+    \end{center}
+
+    \vspace{28pt}
+
+    \noindent\colorbox{peachlight}{%
+        \begin{minipage}{\dimexpr\linewidth-2\fboxsep\relax}
+            \vspace{16pt}
+            \begin{center}
+                {\small\bfseries\color{peachprimary}\MakeUppercase{Final Project Report (Phase 1 \& Phase 2)}}\\[10pt]
+                {\Huge\bfseries\color{peachdark} From Pixels to Language}\\[8pt]
+                {\Large\color{peachdark} CUB-200-2011 Classification, Colorization, and Captioning}
+            \end{center}
+            \vspace{14pt}
+        \end{minipage}%
+    }
+
+    \vspace{22pt}
+
+    \renderkeyformula
+
+    \vspace{26pt}
+
+    \begin{center}
+        {\large\bfseries\color{peachdark} Team 23 --- Students}\\[10pt]
+        \renewcommand{\arraystretch}{1.35}
+        \begin{tabular}{ll}
+            \toprule
+            \textbf{\color{peachdark}Student Name} & \textbf{\color{peachdark}Student ID} \\
+            \midrule
+            Farida Waleed El Shabrawy & \texttt{23P0230} \\
+            Lara Sherif & \texttt{23P0251} \\
+            Fady Joseph & \texttt{23P0124} \\
+            \bottomrule
+        \end{tabular}
+    \end{center}
+
+    \vfill
+
+    \begin{center}
+        {\small\color{peachdark}
+        \textbf{Course:} \reportcourse\ (CSE 485 / CSE 488) \quad$|$\quad
+        \textbf{Semester:} \reportsemester \quad$|$\quad
+        \textbf{Instructors:} Dr.\ Mahmoud Khalil, Eng.\ Seif Yasser
+        }\\[6pt]
+        {\small\color{gray} Submitted \today}
+    \end{center}
+    \vspace{6pt}
+    \noindent{\color{peachmid}\rule{\linewidth}{2pt}}
+\end{titlepage}
+
+\begin{abstract}
+This report documents the complete end-to-end multimodal deep learning project (Phase 1 and Phase 2) on the CUB-200-2011 bird dataset: exploratory data analysis and preprocessing (Task 1.1), 200-way image classification and visual encoder training (Task 1.2), grayscale-to-color image colorization (Task 2.1), and autoregressive image captioning (Task 2.2). All three modeling tasks share the same Phase 1 visual encoders (a CNN trained from scratch and an ImageNet-pretrained ResNet-50 fine-tuned on CUB-200-2011) and follow a disciplined experimental protocol: full-budget hyperparameter tuning (Grid Search, Random Search, and optional Optuna), MLflow experiment tracking across all tasks, Grad-CAM explainability, validation-only model selection, and held-out test evaluation. On the 5,794-image test split, the regularised ResNet-50 classifier achieves 83.81\% top-1 accuracy (95.74\% top-5, 83.69\% macro-F1; +32.57 percentage points over the best scratch CNN), the U-Net colorization model built on the M1 ResNet-50 encoder reaches 23.16 dB PSNR (+1.93 dB over the grayscale floor), and the spatial-attention LSTM captioning decoder on the frozen M1 encoder achieves 0.6575 BLEU-4 and 0.7416 ROUGE-L (+0.0819 BLEU-4 over the trivial baseline). An improvement round with spatial attention, label smoothing, and additional colorization searches was conducted after the first Phase 2 test evaluation and is disclosed in Section~\ref{sec:improvement}.
+\end{abstract}
+
+\tableofcontents
+\clearpage
+
+\chapter{Introduction}
+\label{ch:intro}
+
+\section{Problem Statement}
+The CUB-200-2011 dataset contains 11,788 images of 200 fine-grained bird species with 10 natural-language captions per image. This project builds an end-to-end multimodal system spanning both project phases around a single shared visual encoder:
+\begin{enumerate}
+    \item \textbf{Phase 1 --- EDA \& Image Classification (Tasks 1.1 \& 1.2):} Analyze and clean the images and captions, train a CNN encoder completely from scratch and compare it against transfer learning backbones (ResNet-18, ResNet-50) on 200-way species classification, tune hyperparameters with Grid and Random Search, and explain predictions using Grad-CAM.
+    \item \textbf{Phase 2 --- Image Colorization (Task 2.1):} Reuse the Phase 1 trained encoder as the backbone of a U-Net to predict the $ab$ chromatic channels from the $L$ lightness channel in CIE Lab space.
+    \item \textbf{Phase 2 --- Image Captioning (Task 2.2):} Freeze the Phase 1 visual encoder and map its representation into an autoregressive sequence decoder (LSTM / spatial-attention LSTM) to generate natural-language descriptions.
+\end{enumerate}
+
+\section{Why CUB-200-2011}
+\begin{itemize}
+    \item Fine-grained categories (200 bird species) test the encoder's discriminative capacity.
+    \item Ten captions per image enable multi-reference evaluation (BLEU, ROUGE-L).
+    \item The dataset size ($\sim$12k images) permits full-budget tuning on a single GPU (RTX 3060 Laptop, 5.69 GB).
+    \item The bird-centric composition (one main object, relatively uniform background) makes colorization a well-posed conditional generation problem.
+\end{itemize}
+
+\section{Headline Results}
+\begin{table}[H]
+\centering
+\caption{Final test results across Phase 1 and Phase 2 (best validation-selected models on the 5,794-image CUB-200-2011 test split).}
+\label{tab:headline}
+\begin{tabular}{llcc}
+\toprule
+Phase & Task & Metric & Value \\
+\midrule
+Phase 1 & Classification (ResNet-50, reg.) & Top-1 / Top-5 / Macro-F1 & 83.81\% / 95.74\% / 83.69\% \\
+ & & vs.\ Scratch CNN (regularised) & +32.57 pp Top-1 \\
+\midrule
+Phase 2 & Colorization (ResNet-50 U-Net) & PSNR / SSIM / L1($ab$) & 23.16 dB / 0.9184 / 0.0901 \\
+ & & vs.\ Grayscale input & +1.93 dB PSNR \\
+\midrule
+Phase 2 & Captioning (Attention LSTM) & BLEU-4 / ROUGE-L & 0.6575 / 0.7416 \\
+ & & vs.\ Trivial baseline (most frequent caption) & +0.0819 / +0.0388 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Deliverables and Links}
+\label{sec:deliverables}
+The full training checkpoints (too large for the submission archive; the archive
+carries slim weights-only copies of the two final winners instead) are shared
+via Google Drive:
+\url{https://drive.google.com/drive/folders/1dbwtE_FhEPk_IADBTVU1YEYqm6sVjdCm?usp=drive_link}.
+The archive, the report PDF, and the link list are in \texttt{Team23.zip}; the
+GitHub repository with the full commit history is
+\url{https://github.com/Link2004tw/deeplearning_project.git}.
+
+\chapter{Data}
+\label{ch:data}
+
+\section{The Dataset}
+CUB-200-2011 \cite{wah2011caltech} contains 11,788 images across 200 bird species. The standard split is 5,994 training / 5,794 test. We use the M1 split: 5,394 train / 600 validation / 5,794 test (stratified 90/10 split of the original training set, seed 42).
+
+\section{Exploratory Data Analysis}
+\label{sec:eda}
+The EDA (\texttt{src/data/eda.py}; machine-readable summary in
+\texttt{outputs/eda\_summary.json}) established:
+\begin{itemize}
+    \item \textbf{Class balance:} 200 species with 29--30 training images each
+      (mean 29.97) --- effectively balanced, so accuracy and macro-F1 are both
+      meaningful and no resampling is needed.
+    \item \textbf{Images:} 121--500\,px on both axes; 5{,}990 RGB and 4
+      grayscale (\texttt{L}) images. No corrupted files, one duplicate inside
+      the training split, zero overlap between train and test. The 4
+      grayscale images carry no chroma.
+    \item \textbf{Captions:} every image has 10 captions. Splitting the
+      newline-joined \texttt{description} string and cleaning it removed 640
+      duplicate or empty captions; the remaining captions are 1--66 words
+      long (mean 15.3). The raw vocabulary of 6{,}690 types shrinks to 3{,}592
+      after normalisation and 469 typo repairs (\texttt{outputs/typo\_map.json});
+      1{,}471 words occur only once, and \texttt{min\_freq} $=3$ leaves 1{,}568
+      tokens for the caption vocabulary.
+    \item \textbf{Implication for augmentation:} object-centric, often
+      partially occluded birds (branches, reeds) motivate random resized
+      cropping, horizontal flips and small rotations
+      (Section~\ref{sec:aug}). Colour jitter and random erasing help
+      classification but must be off for colourisation, where they would
+      alter or destroy the colour target.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\IfFileExists{../outputs/figures/sample_images.png}{\includegraphics[width=0.9\linewidth]{../outputs/figures/sample_images.png}}{\fbox{\texttt{outputs/figures/sample\_images.png} --- regenerate with \texttt{src/data/eda.py}}}
+\caption{Sample training images.}
+\label{fig:eda_samples}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\IfFileExists{../outputs/figures/class_distribution.png}{\includegraphics[width=0.75\linewidth]{../outputs/figures/class_distribution.png}}{\fbox{\texttt{outputs/figures/class\_distribution.png}}}
+\caption{Class distribution: 29--30 training images per species.}
+\label{fig:eda_classes}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\IfFileExists{../outputs/figures/image_stats.png}{\includegraphics[width=0.75\linewidth]{../outputs/figures/image_stats.png}}{\fbox{\texttt{outputs/figures/image\_stats.png}}}
+\caption{Image size and channel statistics.}
+\label{fig:eda_image_stats}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\IfFileExists{../outputs/figures/caption_stats.png}{\includegraphics[width=0.75\linewidth]{../outputs/figures/caption_stats.png}}{\fbox{\texttt{outputs/figures/caption\_stats.png}}}
+\caption{Caption length and vocabulary statistics.}
+\label{fig:eda_caption_stats}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\IfFileExists{../outputs/figures/augmentation_examples.png}{\includegraphics[width=0.85\linewidth]{../outputs/figures/augmentation_examples.png}}{\fbox{\texttt{outputs/figures/augmentation\_examples.png}}}
+\caption{Augmentation examples.}
+\label{fig:eda_augmentation}
+\end{figure}
+
+\section{Preprocessing}
+\begin{itemize}
+    \item \textbf{Colorization:} RGB $\to$ CIE Lab (scikit-image). $L = L^*/100 \in [0,1]$; $ab = ab^*/110 \approx [-1,1]$. Input: $L$ channel only ($1 \times H \times W$). Target: $ab$ channels ($2 \times H \times W$).
+    \item \textbf{Captioning:} Lowercase, word-tokenize, add $\langle$sos$\rangle$ / $\langle$eos$\rangle$ / $\langle$pad$\rangle$ tokens. Vocabulary built from \textbf{training captions only} (min\_freq=3) $\to$ 1,568 tokens.
+\end{itemize}
+
+\section{Augmentation}
+\label{sec:aug}
+Geometric only: random resized crop (scale 0.6--1.0), horizontal flip ($p=0.5$), rotation ($\pm 15^\circ$). No color jitter or erasing — colorization must not see color hints; captioning must not corrupt the frozen encoder's feature distribution.
+
+\section{Colorization Targets}
+The $ab$ channels are the regression target. Class rebalancing over the joint $ab$ histogram (10 bins, $\gamma=0.5$) weights rare colors higher.
+
+\chapter{Milestone 1 --- Classification and Encoder Training (Task 1)}
+\label{ch:m1}
+
+Milestone 1 produced the two visual encoders that every later task reuses: a
+CNN trained from scratch and ImageNet-pretrained backbones (transfer
+learning). This chapter records the models and recipe, the
+scratch-vs-transfer comparison and the hyperparameter-tuning protocol; the
+Grad-CAM analysis of the same models is in Chapter~\ref{ch:explainability}.
+
+\section{Models and Training Recipes}
+\textbf{Scratch CNN} (\texttt{configs/cls\_scratch.yaml}): a ResNet-8-style
+network, 4 stages of 64/128/256/512 channels, global average pooling to a
+512-d vector and a linear head with dropout 0.4. Trained with SGD (nesterov,
+momentum 0.9), lr 0.01, weight decay $10^{-3}$, cosine schedule with a
+5-epoch linear warmup, label smoothing 0.1, mixup $\alpha=0.2$, random
+erasing $p=0.25$, AMP, early stopping on validation accuracy (patience 15)
+and a 150-epoch budget. Augmentation: random resized crop (scale 0.6--1.0),
+horizontal flip, rotation ($\pm 15^\circ$), colour jitter 0.4, random
+erasing; input $256\times256$.
+
+\textbf{Transfer learning.} Torchvision ResNet-18 and ResNet-50 with the
+classification head replaced. ResNet-50 was trained in four variants:
+baseline (SGD), simple (AdamW), regularised (AdamW with label smoothing,
+mixup and erasing) and a 320\,px input. The regularised ResNet-50
+(\texttt{configs/cls\_resnet50\_reg.yaml}) is the encoder reused as the
+backbone of Tasks 2.1 and 2.2. One BatchNorm caveat cost a full run: freezing
+the BN statistics while the backbone trains collapses the activations (the
+loss pins at $\ln 200$), so BN stays in training mode.
+
+\section{Classification Results}
+\begin{table}[H]
+\centering
+\caption{Milestone 1 classification results (\%). The ResNet-50 variants
+were trained before the M2 test protocol; their test columns are filled by
+the single test evaluation
+(\texttt{python -m src.cli evaluate --config configs/cls\_resnet50\_reg.yaml
+--checkpoint outputs/checkpoints/resnet50\_reg/best.pt}).}
+\label{tab:m1_results}
+\small
+\begin{tabular}{lrrrr}
+\toprule
+Model & Val acc & Test acc & Test top-5 & Test macro-F1 \\
+\midrule
+Scratch CNN (20-epoch handoff baseline) & 7.67 & 7.06 & 24.20 & 5.23 \\
+Scratch CNN (SGD recipe) & 44.83 & 49.65 & 78.24 & -- \\
+Scratch CNN (regularised, final) & 50.83 & 51.24 & 80.29 & -- \\
+ResNet-18 & 72.00 & 71.49 & 91.32 & 71.56 \\
+ResNet-50 (baseline, SGD) & 68.67 & -- & -- & -- \\
+ResNet-50 (simple, AdamW) & 79.00 & -- & -- & -- \\
+ResNet-50 (regularised, AdamW) & \textbf{83.00} & \textbf{83.81} & \textbf{95.74} & \textbf{83.69} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Validation accuracy is the selection metric; the test split is reported
+once per model, the same rule the M2 tasks follow
+(Chapter~\ref{ch:final_selection}). The 20-epoch handoff baseline shows how
+much of the scratch gain comes from the recipe rather than the architecture:
+the same CNN moves from 7.67 to 50.83 validation accuracy once SGD with
+warmup and cosine, label smoothing, mixup and random erasing replace the
+initial setup.
+
+\section{From Scratch vs.\ Transfer}
+The regularised ResNet-50 beats the best scratch CNN by 32 points of
+validation accuracy (83.00 vs.\ 50.83) and 32.6 points of top-1 test accuracy
+(83.81 vs.\ 51.24; top-5 95.74 vs.\ 80.29, macro-F1 83.69). Against ResNet-18,
+the scratch CNN is 20 points behind in top-1 test accuracy (51.24 vs.\ 71.49)
+and 11 points behind in top-5 (80.29 vs.\ 91.32). The size of the gap is what CUB-200 suggests: 200 fine-grained
+classes with about 30 images each, where ImageNet features already encode
+edges, textures and object parts that the scratch encoder has to learn from
+5{,}394 training images. The Grad-CAM comparison
+(Chapter~\ref{ch:explainability}) shows the consequence spatially: the
+transfer model attends to the whole bird, the scratch model to a single
+compact texture patch. Transfer learning is therefore the encoder of choice
+for Tasks 2.1 and 2.2.
+
+\section{Hyperparameter Tuning (Task 1)}
+\label{sec:m1_tuning}
+Both methods search the same two optimiser hyperparameters of the scratch CNN
+(\texttt{configs/cls\_scratch.yaml}, SGD with Nesterov momentum) over the full
+training split with a 30-epoch proxy budget per trial (scored by best
+validation epoch), so the comparison is fair:
+\begin{itemize}
+    \item \textbf{Grid search}:
+      \texttt{train.lr} $\in \{0.003, 0.01, 0.03\}$
+      $\times$ \texttt{train.weight\_decay} $\in \{0.0005, 0.002\}$ --- 6 grid cells.
+    \item \textbf{Random search} (same 30-epoch budget, seed 42):
+      \texttt{train.lr} log-uniform on $[0.003, 0.03]$
+      $\times$ \texttt{train.weight\_decay} log-uniform on $[0.0005, 0.002]$ --- 6 trials.
+\end{itemize}
+\begin{lstlisting}[style=mystyle, language=bash]
+python -m src.cli tune --task classification --config configs/tuning_grid.yaml
+python -m src.cli tune --task classification --config configs/tuning_random.yaml
+\end{lstlisting}
+Every trial gets its own MLflow run and checkpoint directory; the trial CSVs
+and comparison plots land in \texttt{outputs/tuning/classification/}.
+\begin{table}[H]
+\centering
+\caption{Classification tuning summary (scratch CNN, 30-epoch proxy budget, best validation accuracy per trial).}
+\label{tab:classification_tuning_summary}
+\input{outputs/tables/classification_tuning_summary.tex}
+\end{table}
+\begin{table}[H]
+\centering
+\caption{Classification tuning — all trials (scratch CNN, 30-epoch proxy budget).}
+\label{tab:classification_tuning}
+\input{outputs/tables/classification_tuning.tex}
+\end{table}
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\linewidth]{figures/classification_tuning_comparison.png}
+\caption{Task~1 (classification) grid vs.\ random search: best validation
+accuracy vs.\ trial number (left) and score distribution (right) under the
+30-epoch proxy budget.}
+\label{fig:classification_tuning_comparison}
+\end{figure}
+Grid search reaches the highest 30-epoch validation accuracy of 0.2567
+(macro-F1 0.2247) at \texttt{lr=0.01}, \texttt{weight\_decay=0.0005}, with
+\texttt{lr=0.01}, \texttt{weight\_decay=0.002} second at 0.2400 --- confirming
+that the base recipe's learning rate (\texttt{0.01}) sits in the sweet spot,
+whereas \texttt{0.003} underfits (0.197--0.198) and \texttt{0.03} degrades
+(0.150--0.200). Random search reaches 0.2450 (\texttt{lr=0.0178},
+\texttt{weight\_decay=0.000919}) with a higher mean (0.2242 vs.\ 0.2069) and
+tighter spread (std 0.0197 vs.\ 0.0375) in less wall time (1.61\,h vs.\ 2.15\,h),
+because its continuous samples avoid spending a third of the budget on the
+\texttt{lr=0.03} edge. The Milestone-2 tuning comparisons follow in
+Chapter~\ref{ch:tuning}.
+
+\chapter{Models}
+\label{ch:models}
+
+\section{Encoders (M1, Reused in M2)}
+\label{sec:encoders}
+Two encoders, both with a \texttt{feature\_maps()} method returning stage-wise maps for U-Net skips:
+\begin{itemize}
+    \item \textbf{Scratch CNN} (ResNet-8 style): 4 stages, 64/128/256/512 channels, 7$\times$7/512-d final map.
+    \item \textbf{ResNet-50} (torchvision): pretrained on ImageNet, M1 checkpoint provides weights. Final map: 7$\times$7/2048-d.
+\end{itemize}
+Both implement the \texttt{BaseEncoder} interface: \texttt{forward()} $\to$ pooled vector, \texttt{feature\_maps()} $\to$ list of stage maps.
+
+\section{Task 2.1 — Colorization}
+\label{sec:colorization_model}
+U-Net decoder on the encoder's feature ladder:
+\begin{itemize}
+    \item Encoder: frozen or partially unfrozen. ResNet-50: \texttt{freeze=partial}, \texttt{unfreeze\_last\_n=1} (layer4 + decoder train). Scratch: fully trainable.
+    \item Decoder: 4 upsampling blocks; skip connections from the encoder stages, projected to a common width (base\_width 64; 96 in the improvement round).
+    \item Output: $2 \times H \times W$ ($ab$ channels at input resolution).
+    \item Loss: Weighted L1 on $ab$ with class-rebalancing weights.
+\end{itemize}
+\begin{figure}[H]
+\centering
+\IfFileExists{figures/colorization_architecture.png}{
+    \includegraphics[width=0.8\linewidth]{figures/colorization_architecture.png}
+}{
+    \fbox{\parbox{0.8\linewidth}{\centering\textit{Colorization architecture diagram (placeholder)}}}
+}
+\caption{Colorization architecture: encoder feature ladder $\to$ U-Net decoder with skip connections.}
+\label{fig:colorization_arch}
+\end{figure}
+
+\section{Task 2.2 — Captioning}
+\label{sec:captioning_model}
+Frozen encoder + LSTM decoder:
+\begin{itemize}
+    \item Encoder: M1 ResNet-50 checkpoint (or scratch CNN), frozen. Pooled vector (2048-d) cached per image.
+    \item \textbf{Round-1 decoder (LSTM):} Single-layer LSTM (512 hidden, 256-d embedding). Initial state = projected pooled vector.
+    \item \textbf{Improvement-round decoder (LSTM + Spatial Attention):} Global soft attention over encoder's 7$\times$7 feature map (2048-d $\to$ 512-d projected). At each step: context = weighted sum of 49 positions, concatenated with LSTM hidden, projected to logits.
+    \item Training: Teacher-forced cross-entropy (label smoothing optional).
+    \item Generation: Beam search size 5, length normalisation $\alpha=1.0$.
+    \item Vocabulary: 1,568 tokens (training captions only, min\_freq=3).
+\end{itemize}
+\begin{figure}[H]
+\centering
+\IfFileExists{figures/captioning_architecture.png}{
+    \includegraphics[width=0.8\linewidth]{figures/captioning_architecture.png}
+}{
+    \fbox{\parbox{0.8\linewidth}{\centering\textit{Captioning architecture diagram (placeholder)}}}
+}
+\caption{Captioning architecture: frozen encoder $\to$ pooled vector (round-1) or feature map (attention) $\to$ LSTM decoder with beam search.}
+\label{fig:captioning_arch}
+\end{figure}
+
+\chapter{Experiments}
+\label{ch:experiments}
+
+\section{Protocol}
+\label{sec:protocol}
+\begin{itemize}
+    \item \textbf{Backbone comparison:} Scratch vs. pretrained ResNet-50 (full data, 30 epochs).
+    \item \textbf{Hyperparameter tuning:} Grid search + Random search (6 trials each, full budget). Colorization: lr $\times$ backbone\_lr\_mult. Captioning: lr $\times$ hidden\_dim.
+    \item \textbf{Selection:} Validation metric only (PSNR for colorization, BLEU-4 for captioning). Test split touched \textbf{once per task} after winner known.
+    \item \textbf{Improvement round:} Additional candidates after first test evaluation, second disclosed test evaluation.
+\end{itemize}
+
+\section{Epoch Costs (Measured)}
+\begin{table}[H]
+\centering
+\caption{Per-epoch wall time and peak GPU memory (RTX 3060 Laptop, 5.69 GB).}
+\label{tab:epoch_costs}
+\begin{tabular}{lcc}
+\toprule
+Task / Config & Time / epoch & Peak GPU \\
+\midrule
+Colorization Scratch @224 & 141 s & 1.73 GB \\
+Colorization ResNet-50 @224 & 165 s & 1.40 GB \\
+Captioning ResNet-50 (cache + 1 epoch) & 91 s & 0.19 GB (2.71 GB extracting) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Task 2.1 — Backbone Comparison}
+\label{sec:colorization_backbones}
+\begin{table}[H]
+\centering
+\caption{Colorization backbone comparison (validation).}
+\label{tab:colorization_backbones}
+\input{outputs/tables/colorization_val.tex}
+\end{table}
+The scratch CNN (23.23 dB) slightly outperforms the pretrained ResNet-50 (22.94 dB) on the base config — the pretrained features do not transfer a clear advantage for colorization.
+
+\section{Task 2.2 — Backbone Comparison}
+\label{sec:captioning_backbones}
+\begin{table}[H]
+\centering
+\caption{Captioning backbone comparison (validation).}
+\label{tab:captioning_backbones}
+\input{outputs/tables/captioning_val.tex}
+\end{table}
+The ResNet-50 encoder (0.6239 BLEU-4) outperforms the scratch CNN encoder (0.5947), but both beat the trivial baseline (0.5654).
+
+\section{Training Curves}
+\label{sec:curves}
+The training curves of the four backbone-comparison runs (full data, 30 epochs):
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/colorize_scratch_curves.png}\\
+\includegraphics[width=0.95\linewidth]{figures/colorize_resnet50_curves.png}
+\caption{Colorization training curves: scratch CNN (top) vs.\ pretrained
+ResNet-50 (bottom). Both runs plateau at the same PSNR level --- the 0.29\,dB
+gap of Table~\ref{tab:colorization_backbones} is inside the validation noise
+(Section~\ref{sec:selection_noise}).}
+\label{fig:curves_colorization}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/caption_scratch_curves.png}\\
+\includegraphics[width=0.95\linewidth]{figures/caption_resnet50_curves.png}
+\caption{Captioning training curves: scratch CNN encoder (top) vs.\ ResNet-50
+encoder (bottom). The ResNet-50 encoder stays above the scratch one across
+training (0.6239 vs.\ 0.5947 validation BLEU-4).}
+\label{fig:curves_captioning}
+\end{figure}
+
+\chapter{Hyperparameter Tuning}
+\label{ch:tuning}
+
+\section{Colorization}
+\label{sec:colorization_tuning}
+Search space: \texttt{train.lr} $\in \{0.0001, 0.0003, 0.001\}$ $\times$ \texttt{train.backbone\_lr\_mult} $\in \{0.1, 0.3\}$ (6 grid cells). Random: \texttt{lr} log-uniform $[10^{-4}, 10^{-3}]$, \texttt{backbone\_lr\_mult} $\{0.1, 0.3\}$ (6 trials).
+\begin{table}[H]
+\centering
+\caption{Colorization tuning summary (best per trial, validation PSNR).}
+\label{tab:colorization_tuning_summary}
+\input{outputs/tables/colorization_tuning_summary.tex}
+\end{table}
+\begin{table}[H]
+\centering
+\caption{Colorization tuning — all trials (validation PSNR).}
+\label{tab:colorization_tuning}
+\input{outputs/tables/colorization_tuning.tex}
+\end{table}
+The random search winner (lr 5.77e-4, mult 0.3) reaches 23.3355 dB — the good lr lies between grid points.
+
+\section{Captioning}
+\label{sec:captioning_tuning}
+Search space: \texttt{train.lr} $\in \{0.0003, 0.001, 0.003\}$ $\times$ \texttt{model.decoder\_kwargs.hidden\_dim} $\in \{256, 512\}$ (6 grid cells). Random: same ranges (6 trials).
+\begin{table}[H]
+\centering
+\caption{Captioning tuning summary (best per trial, validation BLEU-4).}
+\label{tab:captioning_tuning_summary}
+\input{outputs/tables/captioning_tuning_summary.tex}
+\end{table}
+\begin{table}[H]
+\centering
+\caption{Captioning tuning — all trials (validation BLEU-4).}
+\label{tab:captioning_tuning}
+\input{outputs/tables/captioning_tuning.tex}
+\end{table}
+Decoder width 512 dominates (0.59--0.63 vs. 0.55--0.57 BLEU-4, no overlap). Learning rate is mild and monotone.
+
+\subsection{Optuna (TPE) — optional third search}
+\label{sec:optuna_tuning}
+The tuning framework also supports model-based search: an Optuna
+tree-structured Parzen estimator (TPE, seed 42) over the same captioning
+space (6 trials, \texttt{configs/tuning\_captioning\_optuna.yaml}; the study is
+persisted in a SQLite database so an interrupted search resumes where it
+stopped). It reached a best validation BLEU-4 of 0.5818 (mean 0.5702 over
+the 6 trials, 1.64\,h total), below both the grid (0.6339) and random
+(0.6279) winners --- and below the width-512 region both unbiased searches
+identify as the dominant one, the TPE best being a width-256 trial at a low
+learning rate. With only 6 trials the sampler has little history to learn
+from, and the gap to the grid winner is inside the selection noise
+(Section~\ref{sec:selection_noise}); the experiment therefore confirms the
+grid/random conclusion rather than changing the selected model. The
+\texttt{tune} CLI accepts \texttt{method: optuna} for all three tasks.
+
+\section{Grid vs. Random Comparison}
+\label{sec:grid_vs_random}
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\linewidth]{figures/colorization_tuning_comparison.png}\\
+\includegraphics[width=0.9\linewidth]{figures/captioning_tuning_comparison.png}
+\caption{Grid vs.\ random search: best score vs.\ trial number (left) and
+score distribution (right) --- colorization (top), captioning (bottom).}
+\label{fig:tuning_comparison}
+\end{figure}
+For colorization the random search wins: 23.3355\,dB against the grid's
+23.1964\,dB (+0.14), with a higher mean as well (23.20 vs.\ 23.08) --- the
+good learning rate (5.77e-4) lies between grid points. Its total wall clock
+is also lower (3.1\,h vs.\ 9.1\,h), but the grid total is inflated by the
+single trial that hit the full-tmpfs incident (Section~\ref{sec:tmpfs});
+per-trial times are comparable ($\approx$31--35\,min for both). For
+captioning the grid edge (0.6339 vs.\ 0.6279 BLEU-4) is inside the
+selection noise (Section~\ref{sec:selection_noise}); both searches find the
+dominant parameter (hidden\_dim 512) at the same cost ($\approx$8\,min per
+trial).
+
+\chapter{Experiment Tracking}
+\label{ch:tracking}
+MLflow is used for all M2 runs:
+\begin{itemize}
+    \item Experiments: \texttt{cub200-colorization}, \texttt{cub200-captioning}.
+    \item Every run (backbone, grid, random, optuna, improvement) logs parameters, per-epoch metrics, and artifacts (curves, sample figures).
+    \item Run names encode task, backbone, and trial ID (e.g., \texttt{colorize\_resnet50\_random\_t4}).
+    \item Tag \texttt{task} $\in$ \{\texttt{classification}, \texttt{colorization}, \texttt{captioning}\} for filtering.
+\end{itemize}
+MLflow runs export: \texttt{docs/mlflow\_runs.csv} (136 runs), \texttt{docs/mlflow\_runs.md}.
+
+\chapter{Evaluation}
+\label{ch:evaluation}
+
+\section{Colorization Metrics}
+\begin{itemize}
+    \item \textbf{PSNR (dB):} $10 \log_{10}(\frac{1}{\text{MSE}})$ on $ab$ channels. Higher = better.
+    \item \textbf{SSIM:} Structural similarity on reconstructed RGB (scikit-image reference). Range $[0,1]$.
+    \item \textbf{L1($ab$):} Mean absolute error on chromatic channels. Lower = better.
+    \item \textbf{Grayscale baseline:} PSNR of $L$ channel concatenated with zero $ab$ (21.23 dB).
+\end{itemize}
+
+\section{Captioning Metrics}
+\begin{itemize}
+    \item \textbf{BLEU-1..4:} Corpus BLEU with smoothing (NLTK method1), multi-reference (10 captions/image).
+    \item \textbf{ROUGE-L:} Longest common subsequence F1, best over 10 references.
+    \item \textbf{Length diagnostics:} Mean generated/reference length, brevity penalty (short captions penalize BLEU).
+    \item \textbf{Trivial baseline:} Most frequent training caption (``this bird has wings that are brown and has a white belly'') $\to$ BLEU-4 0.5756, ROUGE-L 0.7028.
+\end{itemize}
+All metrics reported with confidence intervals where applicable.
+
+\chapter{Explainability (M1)}
+\label{ch:explainability}
+Grad-CAM is implemented in \texttt{src/visualization/gradcam.py}: the
+gradient of the predicted class score is averaged over the last
+convolutional feature map, normalised and overlaid on the image.
+The report figures come from \texttt{scripts/make\_gradcam\_report.py},
+run on the M1 checkpoints on the validation split: the 4 most confident
+\emph{correct} predictions and the 4 most confident \emph{mistakes} for
+each encoder, plus both encoders side by side on the same images.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/gradcam_comparison.png}
+\caption{Grad-CAM, scratch CNN vs.\ ResNet-50, on the same validation
+images (correct predictions and mistakes).}
+\label{fig:gradcam_comparison}
+\end{figure}
+
+\textbf{What the heat maps show.}
+\begin{enumerate}
+    \item \textbf{Both encoders look at the bird, not at the frame.} On the
+      correct predictions the activation covers the body (chest, flanks, the
+      whole silhouette).
+    \item \textbf{The ResNet-50 spreads its attention, the scratch CNN
+      concentrates it.} On the Northern Flicker the ResNet-50 covers the whole
+      breast, while the scratch CNN's activation is a compact blob on one
+      small region (e.g.\ the shoulder of the Black-throated Blue Warbler).
+      That is what a local texture cue looks like, and it is consistent with
+      the 20-point accuracy gap (Chapter~\ref{ch:m1}).
+    \item \textbf{The mistakes look at the wrong evidence.} In the wrong
+      predictions both models move to a coarse cue shared by the confused
+      pair --- the head (Red-bellied Woodpecker $\to$ Northern Flicker) or
+      the branches behind the bird. Fine-grained species differ in small
+      details (bill shape, wing bars, eye stripe), which a head-level cue
+      cannot resolve.
+    \item \textbf{The transfer advantage is visible in the comparison
+      figure.} On the Mangrove Cuckoo the scratch encoder predicts a
+      \emph{different} cuckoo (Yellow-billed Cuckoo, 0.31) while the
+      ResNet-50 classifies it correctly (Mangrove Cuckoo, 0.41); the
+      ResNet-50 activation covers head and body, the scratch's sits on the
+      breast only.
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/gradcam_resnet50_reg_correct.png}
+\caption{Grad-CAM, ResNet-50: the 4 most confident correct predictions
+(validation split).}
+\label{fig:gradcam_resnet50_correct}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/gradcam_resnet50_reg_wrong.png}
+\caption{Grad-CAM, ResNet-50: the 4 most confident mistakes
+(validation split).}
+\label{fig:gradcam_resnet50_wrong}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/gradcam_scratch_cnn_correct.png}
+\caption{Grad-CAM, scratch CNN: the 4 most confident correct predictions,
+same layout.}
+\label{fig:gradcam_scratch_correct}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/gradcam_scratch_cnn_wrong.png}
+\caption{Grad-CAM, scratch CNN: the 4 most confident mistakes,
+same layout.}
+\label{fig:gradcam_scratch_wrong}
+\end{figure}
+
+\chapter{Benchmarking}
+\label{ch:benchmarking}
+
+\section{Classification — Published Results}
+All published numbers below evaluate on the official CUB-200-2011 test split
+(5{,}794 images) without bounding boxes or part annotations.
+\begin{table}[H]
+\centering
+\caption{Classification benchmark on CUB-200-2011 (top-1 test accuracy, \%).}
+\label{tab:classification_benchmark}
+\begin{tabular}{lcc}
+\toprule
+Method & Input size & Test Top-1 (\%) \\
+\midrule
+Bilinear CNN (VGG-16) \cite{lin2015bilinear} & 448$\times$448 & 84.1 \\
+Standard ResNet-50 fine-tuning \cite{he2016deep,cui2017kernel} & 448$\times$448 & 84.5 \\
+Kernel Pooling (ResNet-50) \cite{cui2017kernel} & 448$\times$448 & 86.2 \\
+\midrule
+Ours (Scratch CNN, regularised) & 224$\times$224 & 51.24 \\
+Ours (ResNet-18) & 224$\times$224 & 71.49 \\
+\textbf{Ours (ResNet-50, regularised)} & \textbf{224$\times$224} & \textbf{83.81} \\
+\bottomrule
+\end{tabular}
+\end{table}
+Our regularised ResNet-50 reaches 83.81\% top-1 (95.74\% top-5, 83.69\% macro-F1),
+within 0.7 points of the standard 448$\times$448 ResNet-50 baseline despite
+training at 224$\times$224 resolution (4$\times$ fewer pixels per image) and
+holding out 600 of the 5{,}994 training images for validation. The remaining
+2.4-point gap to Kernel Pooling comes from higher-order pooling and 448$\times$448
+resolution.
+
+\section{Colorization — Published Results}
+\begin{table}[H]
+\centering
+\caption{Colorization benchmark (PSNR, higher better).}
+\label{tab:colorization_benchmark}
+\begin{tabular}{lcc}
+\toprule
+Method & Dataset & PSNR (dB) \\
+\midrule
+Zhang et al. 2016 (unconditional) & ImageNet & 21.79 \\
+Zhang et al. 2016 & COCO & 21.84 \\
+Zhang et al. 2016 & Places205 & 22.58 \\
+NTIRE 2019 Winner & NTIRE test & 22.12 \\
+\textbf{Ours (ResNet-50 U-Net, test)} & \textbf{CUB-200} & \textbf{23.16} \\
+\bottomrule
+\end{tabular}
+\end{table}
+Caveat: datasets differ; CUB's single-object composition makes colorization easier.
+
+\section{Captioning — Published Results}
+CUB captioning literature uses 5 most-frequent captions; we use all 10. Not directly comparable.
+\begin{itemize}
+    \item Show, Adapt and Tell (fine-tuned) \cite{chen2017show}: BLEU-4 0.590 (5 refs).
+    \item Ours (attention decoder, test): BLEU-4 0.6575 (10 refs).
+\end{itemize}
+
+\section{Internal Baselines}
+\begin{table}[H]
+\centering
+\caption{Internal baselines (test split).}
+\label{tab:internal_baselines}
+\begin{tabular}{lccc}
+\toprule
+Model & BLEU-4 & ROUGE-L & PSNR (dB) \\
+\midrule
+Colorization (grayscale input) & — & — & 21.23 \\
+Captioning (trivial baseline) & 0.5756 & 0.7028 & — \\
+Colorization (scratch backbone) & — & — & 23.23 \\
+Captioning (scratch encoder) & 0.5947 & 0.717 & — \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\chapter{Final Selection}
+\label{ch:final_selection}
+
+\section{Selection Rule (Fixed Before Runs)}
+All candidates --- the two backbone runs, the twelve tuning trials and the improvement-round candidates --- are ranked by \textbf{validation} metric (PSNR / BLEU-4). The winner is evaluated on the test split \textbf{once per task}. Improvement round candidates compete on the same validation split; the overall winner gets a second, \textbf{disclosed} test evaluation.
+
+\section{All Candidates Ranked}
+\begin{table}[H]
+\centering
+\caption{All candidates ranked by validation metric.}
+\label{tab:final_candidates}
+\input{outputs/tables/final_candidates.tex}
+\end{table}
+
+\section{Selection Noise}
+\label{sec:selection_noise}
+Validation metric fluctuates within a run. Table~\ref{tab:selection_noise} compares the best epoch with the runner-up epoch and the std over the last 10 epochs.
+\begin{table}[H]
+\centering
+\caption{Validation noise (best vs. runner-up epoch, std of last 10).}
+\label{tab:selection_noise}
+\input{outputs/tables/selection_noise.tex}
+\end{table}
+Colorization: gap to runner-up up to 0.51 dB, std 0.16--0.94 dB. The winner's 0.11 dB margin over the scratch backbone is smaller than the within-run noise.
+
+\section{Test Evaluation (Round 1)}
+\label{sec:test_eval_round1}
+\begin{table}[H]
+\centering
+\caption{Round-1 test evaluation (archived as \texttt{final\_*\_test\_round1.json}).}
+\label{tab:colorization_test_round1}
+\begin{tabular}{lccc}
+\toprule
+Model & PSNR (dB) & SSIM & L1($ab$) \\
+\midrule
+colorize\_resnet50\_random\_t4 (selected) & 23.1605 & 0.9184 & 0.0901 \\
+Grayscale input (baseline) & 21.2266 & 0.9179 & — \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Round-1 captioning test evaluation.}
+\label{tab:captioning_test_round1}
+\begin{tabular}{lccccc}
+\toprule
+Model & BLEU-1 & BLEU-2 & BLEU-3 & BLEU-4 & ROUGE-L \\
+\midrule
+caption\_resnet50\_grid\_t1 (selected) & 0.9159 & 0.8240 & 0.7396 & 0.6540 & 0.7416 \\
+Trivial baseline & 0.8743 & 0.7711 & 0.6732 & 0.5756 & 0.7028 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Improvement Round and Second Test Evaluation}
+\label{sec:improvement}
+After the round-1 test evaluation, four candidate groups were trained (full budget, fewer trials):
+\begin{itemize}
+    \item \texttt{captioning\_attention}: Spatial attention decoder (lr $\times$ hidden\_dim, 4 trials).
+    \item \texttt{captioning\_labelsmooth}: Label smoothing (lr $\times$ smoothing, 4 trials).
+    \item \texttt{colorization\_scratch}: Scratch backbone search (lr $\times$ width, 4 trials).
+    \item \texttt{colorization\_variants}: Wider decoder (96), patience 15 (2 trials).
+\end{itemize}
+Re-selection on validation (all candidates):
+\begin{itemize}
+    \item Colorization: round-1 winner \textbf{unchanged} (23.3355 dB).
+    \item Captioning: \textbf{attention decoder} wins (0.6432 BLEU-4, lr 1e-3, hidden 512).
+\end{itemize}
+
+\textbf{Second test evaluation (disclosed):} The decision to run the improvement round was informed by the first test evaluation, so the second number carries a small selection bias. Both numbers are reported.
+
+\begin{table}[H]
+\centering
+\caption{Second test evaluation (after improvement round).}
+\label{tab:second_test}
+{\small
+\begin{tabular}{lcccccc}
+\toprule
+Task & Model & BLEU-1 & BLEU-2 & BLEU-3 & BLEU-4 & ROUGE-L \\
+\midrule
+Captioning (round 1) & caption\_resnet50\_grid\_t1 & 0.9159 & 0.8240 & 0.7396 & 0.6540 & 0.7416 \\
+Captioning (round 2) & \textbf{caption\_attention\_grid\_t2} & \textbf{0.9131} & \textbf{0.8258} & \textbf{0.7414} & \textbf{0.6575} & \textbf{0.7416} \\
+\bottomrule
+\end{tabular}
+}
+\end{table}
+
+Colorization test PSNR unchanged at 23.1605 dB (round-1 winner retained).
+
+\section{Qualitative Outputs (Test Split)}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/colorize_resnet50_random_t4_test_grid.png}
+\caption{Final colorization model (\texttt{colorize\_resnet50\_random\_t4}) on
+eight test images: grayscale $L$ input (top), predicted RGB (middle), and
+ground-truth RGB (bottom).}
+\label{fig:colorization_qualitative_test}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/caption_attention_test_samples.png}
+\caption{Final captioning model (\texttt{caption\_attention\_grid\_t2}, beam
+size 5) on four test images: generated caption (\emph{Pred}) next to three
+human reference captions (\emph{Ref 1--3}).}
+\label{fig:captioning_qualitative_test}
+\end{figure}
+
+\chapter{Failures and Limitations}
+\label{ch:failures}
+
+\section{More Data Made the Model Worse (BatchNorm Drift)}
+The Day-0 spike exposed a counter-intuitive failure: a 1-epoch ResNet-50
+colorization run scored 19.54\,dB PSNR on 64 images but only 11.27\,dB on 512
+images. BatchNorm updates its running mean/variance whenever a module is in
+train mode, even when every parameter has \texttt{requires\_grad=False}; the
+frozen ImageNet backbone therefore overwrote its pretrained RGB statistics
+with statistics of the single-lightness input. The drifted feature scale was
+then amplified by the untrained decoder into a visible colour cast. Keeping
+normalization layers without trainable parameters in eval mode
+(\texttt{set\_frozen\_norms\_eval}) restores the pretrained statistics while
+still letting trainable layers (\texttt{layer4}) update theirs.
+
+\section{The First Epoch Trained at Learning Rate 0 (Warmup Order)}
+Both M2 trainers originally stepped the linear warmup \emph{after} the epoch
+it applied to. The first epoch therefore ran at learning rate 0, updating
+only normalization statistics and never training the decoder. Stepping the
+warmup scheduler before each epoch --- the corrected M1 semantics --- makes
+epoch 1 train at $\mathrm{base\_lr}/\mathrm{warmup\_epochs}$. Together with
+the BatchNorm fix, the 512-image run improved from 11.27\,dB to 22.04\,dB.
+
+\section{A Resumed Run Inherited the Schedule of the Checkpoint}
+Resuming originally restored the full scheduler state from \texttt{last.pt},
+including the schedule \emph{shape} (\texttt{T\_max} for cosine). Resuming a
+30-epoch run from a 1-epoch checkpoint restored \texttt{T\_max=1}, making the
+learning rate oscillate between the base value and \texttt{min\_lr} every
+epoch (measured: $3\times10^{-4} \to 1\times10^{-5} \to 3\times10^{-4} \to
+\dots$). \texttt{restore\_scheduler\_progress()} now restores only the
+schedule's progress (step counter, best value, last learning rates) and
+leaves its shape under the control of the current run configuration.
+
+\section{Two CUDA Processes on One GPU Are 8$\times$ Slower}
+Running two experiment jobs concurrently on the single RTX 3060 Laptop GPU
+(5.69\,GB) did not shorten the matrix: the two processes contended for the
+same device and each step became roughly $8\times$ slower than when running
+alone. The experiment matrix was therefore run one job at a time from that
+point on (see the measured timings in \texttt{docs/phase2-spike.md}).
+
+\section{Other Defects Found by the End-to-End Smoke Test}
+The end-to-end smoke test caught two bugs before the long runs. First, the
+captioning collate function could not stack variable-length captions into a
+batch; it was replaced by a padding collate that pads each batch to its
+longest sequence. Second, the caption-sample figure expected an image the
+captioning pipeline does not load (it operates on cached embeddings); the
+image panel was made optional so the figure renders from captions alone.
+
+\section{A Full tmpfs Slowed the Experiment Matrix Down by 15$\times$}
+\label{sec:tmpfs}
+One colorization tuning trial took 6.2 hours instead of the usual median of
+about 36 minutes --- roughly $10$--$15\times$ slower --- because the
+environment's \texttt{tmpfs} filled up during the run. The trial's timing is
+kept in the tuning table as measured rather than hidden, and after the
+filesystem was cleaned subsequent trials returned to the normal cost.
+
+\section{The Trivial Captioning Baseline Beats the Cross-Entropy-Selected Model}
+The initial captioning checkpoint was selected by the lowest validation
+cross-entropy. On the validation split that model's greedy output
+had BLEU-4 0.4801, below the trivial ``most frequent training caption''
+baseline (0.5654), even though the same run contained an earlier epoch with
+BLEU-4 0.6044: cross-entropy kept improving smoothly while BLEU-4 moved by
+$\pm 0.12$ from epoch to epoch. Two fixes followed. Checkpoint selection now
+uses the reported metric, validation BLEU-4, and decoding uses
+beam search (beam 5), which raised the identical checkpoint from BLEU-4
+0.4801 to 0.5638 and ROUGE-L from 0.5877 to 0.7120. The baseline is
+still reported alongside every final captioning comparison.
+\section{Limitations}
+\begin{itemize}
+    \item \textbf{Captioning is attention-free in round-1.} The decoder sees a single pooled vector. Attention over feature maps is the obvious upgrade (implemented in improvement round).
+    \item \textbf{The encoder is frozen for captioning.} Joint fine-tuning would likely help but multiplies training cost.
+    \item \textbf{The test split is evaluated twice, disclosed.} The improvement round ran after reading the first test result; the second number carries selection bias.
+    \item \textbf{Colorization validation metric is noisy.} $\pm$1.5 dB epoch-to-epoch; ``best epoch'' is a noisy maximum (Section~\ref{sec:selection_noise}). A second seed per config would resolve it; GPU budget did not allow.
+    \item \textbf{Zhang-style color-class head not tried.} Classification over color histogram + refinement is the literature's main lever (+0.5--1.5 dB); out of time budget.
+    \item \textbf{Single seed for all runs.} The reported gaps may include seed variance.
+\end{itemize}
+
+\chapter{Team Contributions}
+\label{ch:team}
+
+\begin{table}[H]
+\centering
+\caption{Team 23 contributions.}
+\label{tab:team}
+{\small
+\begin{tabular}{p{4.3cm} p{3.1cm} p{8.4cm}}
+\toprule
+Member & Role & Contribution \\
+\midrule
+Lara Sherif (ID: \texttt{23P0251}) & Data + evaluation lead \textbf{and} shared infrastructure & Colorization data pipeline (Lab conversion, paired augmentation), captioning data pipeline (embedding cache, vocabulary, pair dataset), splits and deterministic loaders; PSNR/SSIM/L1 and BLEU/ROUGE-L metrics, benchmarking, visualizations; plus shared infrastructure: CLI \texttt{--task} registry, task-agnostic tuning framework, MLflow tracking, configs, README, report, final archive \\
+Fady Joseph (ID: \texttt{23P0124}) & Colorization lead (Task 2.1) & U-Net decoder and colorization head on the M1 encoder, \texttt{ColorizationTrainer} and loss, colorization pipeline and tuning protocol and results; M1 encoder backbone contract (\texttt{feature\_maps()}), shared trainer/tracking base, packaging, demo video \\
+Farida Waleed El Shabrawy (ID: \texttt{23P0230}) & Captioning lead (Task 2.2) & Captioning models (LSTM/GRU and attention decoders on the frozen encoder), \texttt{CaptionTrainer}, greedy and beam decoding, captioning pipeline and tuning protocol and results \\
+\bottomrule
+\end{tabular}
+}
+\end{table}
+
+Roles finalized 17 Dec 2026 (per-file ownership in \texttt{participation.md}).
+
+\chapter{References}
+\label{ch:refs}
+\bibliography{references}
+
+\end{document}

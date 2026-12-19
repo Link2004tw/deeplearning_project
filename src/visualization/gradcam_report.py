@@ -21,13 +21,11 @@ def select_predictions(
     correct_mask = (y_true == y_pred)
     wrong_mask = ~correct_mask
 
-    # Correct: highest confidence
     correct_conf = y_prob[correct_mask].max(axis=1)
     correct_idx = np.where(correct_mask)[0]
     correct_sorted = correct_idx[np.argsort(-correct_conf)]
     selected_correct = correct_sorted[:n_correct]
 
-    # Wrong: highest confidence (most confident mistakes)
     wrong_conf = y_prob[wrong_mask].max(axis=1)
     wrong_idx = np.where(wrong_mask)[0]
     wrong_sorted = wrong_idx[np.argsort(-wrong_conf)]
@@ -36,56 +34,25 @@ def select_predictions(
     return selected_correct, selected_wrong
 
 
-def generate_gradcam_grid(
-        model: nn.Module,
-        loader: DataLoader,
-        device: torch.device,
+def _render_grid_figure(
+        gradcam: GradCAM,
+        images: torch.Tensor,
+        y_true: np.ndarray,
+        y_pred: np.ndarray,
+        y_prob: np.ndarray,
+        selected_idx: np.ndarray,
+        selected_labels: List[str],
         class_names: List[str],
-        target_layer: nn.Module,
-        n_correct: int = 4,
-        n_wrong: int = 4,
-        save_path: Optional[str] = None,
-        denormalize_mean: Tuple[float, float, float] = (0.485, 0.456, 0.406),
-        denormalize_std: Tuple[float, float, float] = (0.229, 0.224, 0.225), 
-
-)-> plt.Figure:
-    model.eval()
-    all_images = []
-    all_labels = []
-    all_preds = []
-    all_probs = []
-
-    with torch.no_grad():
-        for images, labels in loader: 
-            images = images.to(device)
-            logits = model(images)
-            probs = torch.softmax(logits, dim=1)
-            preds = probs.argmax(dim=1)
-
-
-            all_images.append(images.cpu())
-            all_labels.append(labels)
-            all_preds.append(preds.cpu())
-            all_probs.append(probs.cpu())
-
-    images = torch.cat(all_images, dim=0)
-    y_true = torch.cat(all_labels).numpy()
-    y_pred = torch.cat(all_preds).numpy()
-    y_prob = torch.cat(all_probs).numpy()
-
-    correct_idx, wrong_idx = select_predictions(y_true, y_pred, y_prob, n_correct, n_wrong)
-    selected_idx = np.concatenate([correct_idx, wrong_idx])
-    selected_labels = ["correct"] * len(correct_idx) + ["wrong"] * len(wrong_idx)
-
-    gradcam = GradCAM(model, target_layer)
-
+        denormalize_mean: Tuple[float, float, float],
+        denormalize_std: Tuple[float, float, float],
+) -> plt.Figure:
     n_total = len(selected_idx)
     fig, axes = plt.subplots(n_total, 3, figsize=(12, 4 * n_total))
     if n_total == 1:
         axes = axes.reshape(1, 3)
 
     for row, idx in enumerate(selected_idx):
-        img_tensor = images[idx]  # [C, H, W]
+        img_tensor = images[idx]  
         true_label = y_true[idx]
         pred_label = y_pred[idx]
         confidence = y_prob[idx, pred_label]
@@ -108,9 +75,76 @@ def generate_gradcam_grid(
         axes[row, 2].axis("off")
 
     plt.tight_layout()
+    return fig
 
+
+def generate_gradcam_grid(
+        model: nn.Module,
+        loader: DataLoader,
+        device: torch.device,
+        class_names: List[str],
+        target_layer: nn.Module,
+        n_correct: int = 4,
+        n_wrong: int = 4,
+        save_path: Optional[str] = None,
+        save_correct_path: Optional[str] = None,
+        save_wrong_path: Optional[str] = None,
+        dpi: int = 150,
+        denormalize_mean: Tuple[float, float, float] = (0.485, 0.456, 0.406),
+        denormalize_std: Tuple[float, float, float] = (0.229, 0.224, 0.225), 
+
+)-> plt.Figure:
+    model.eval()
+    all_images = []
+    all_labels = []
+    all_preds = []
+    all_probs = []
+
+    with torch.no_grad():
+        for images, labels in loader: 
+            images = images.to(device)
+            logits = model(images)
+            probs = torch.softmax(logits, dim=1)
+            preds = probs.argmax(dim=1)
+
+            all_images.append(images.cpu())
+            all_labels.append(labels)
+            all_preds.append(preds.cpu())
+            all_probs.append(probs.cpu())
+
+    images = torch.cat(all_images, dim=0)
+    y_true = torch.cat(all_labels).numpy()
+    y_pred = torch.cat(all_preds).numpy()
+    y_prob = torch.cat(all_probs).numpy()
+
+    correct_idx, wrong_idx = select_predictions(y_true, y_pred, y_prob, n_correct, n_wrong)
+
+    gradcam = GradCAM(model, target_layer)
+
+    def _save(idx: np.ndarray, kind: List[str], path: Optional[str]) -> Optional[plt.Figure]:
+        if not path or len(idx) == 0:
+            return None
+        labels = [kind] * len(idx)
+        fig = _render_grid_figure(
+            gradcam, images, y_true, y_pred, y_prob, idx, labels,
+            class_names, denormalize_mean, denormalize_std,
+        )
+        fig.savefig(path, dpi=dpi, bbox_inches="tight")
+        plt.close(fig)
+        return fig
+
+    _save(correct_idx, "correct", save_correct_path)
+    _save(wrong_idx, "wrong", save_wrong_path)
+
+    fig = None
     if save_path:
-        fig.savefig(save_path, dpi=200, bbox_inches="tight")
+        selected_idx = np.concatenate([correct_idx, wrong_idx])
+        selected_labels = ["correct"] * len(correct_idx) + ["wrong"] * len(wrong_idx)
+        fig = _render_grid_figure(
+            gradcam, images, y_true, y_pred, y_prob, selected_idx, selected_labels,
+            class_names, denormalize_mean, denormalize_std,
+        )
+        fig.savefig(save_path, dpi=dpi, bbox_inches="tight")
 
     gradcam.remove_hooks()
     return fig 
@@ -170,9 +204,9 @@ def compare_models_gradcam(
 
             gradcam.remove_hooks()
 
-        plt.tight_layout()
+    plt.tight_layout()
 
-        if save_path:
-            fig.savefig(save_path, dpi=200, bbox_inches="tight")
+    if save_path:
+        fig.savefig(save_path, dpi=150, bbox_inches="tight")
 
-        return fig 
+    return fig
