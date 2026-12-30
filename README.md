@@ -4,6 +4,31 @@ Course project for CSE 485 / 488 Deep Learning.
 
 **Status:** all three tasks complete — classification (M1), colorization and captioning (M2). The report is the LaTeX document [`docs/report.tex`](docs/report.tex) (built to `docs/report.pdf`); Milestone 1 handoff results and lightweight weights are in [`handoff/`](handoff/README.md).
 
+## Result highlights
+
+All numbers are held-out test split (5,794 images); models were selected on the
+validation split only.
+
+| Task | Headline result |
+|---|---|
+| Classification (regularised ResNet-50) | **83.81% top-1** · 95.74% top-5 · 83.69% macro-F1 — +32.57 pp over the best scratch CNN |
+| Colorization (U-Net on the M1 encoder) | **23.16 dB PSNR** · 0.9184 SSIM — +1.93 dB over the grayscale floor |
+| Captioning (spatial-attention LSTM) | **0.6575 BLEU-4** · 0.7416 ROUGE-L — +0.08 BLEU-4 over the trivial baseline |
+
+**Generated captions** — spatial-attention decoder on held-out test samples:
+
+![Captions generated on test samples](docs/figures/caption_attention_test_samples.png)
+
+**Colorization results** — U-Net + frozen ResNet-50 encoder, random test grid:
+
+![Colorization test grid](docs/figures/colorize_resnet50_random_t4_test_grid.png)
+
+**Explainability** — Grad-CAM, scratch CNN vs regularised ResNet-50 on the same images:
+
+![Grad-CAM comparison](docs/figures/gradcam_comparison.png)
+
+---
+
 ## Setup
 
 ```powershell
