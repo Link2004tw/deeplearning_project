@@ -1,5 +1,7 @@
 # From Pixels to Language: CUB-200-2011 Classification, Colorization and Captioning
 
+**Live interactive demo:** [link2004tw.github.io/projects/deeplearning-vision-pipeline/](https://link2004tw.github.io/projects/deeplearning-vision-pipeline/) — results explorer: metric charts, colorization before/after, caption and Grad-CAM samples.
+
 Course project for CSE 485 / 488 Deep Learning.
 
 **Status:** all three tasks complete — classification (M1), colorization and captioning (M2). The report is the LaTeX document [`docs/report.tex`](docs/report.tex) (built to `docs/report.pdf`); Milestone 1 handoff results and lightweight weights are in [`handoff/`](handoff/README.md).
